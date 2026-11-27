@@ -30,7 +30,8 @@ func validAPIKey(got, want string) bool {
 // response for a bad API key.
 func (m *Middlewares) rejectAPIKey(r *http.Request, w http.ResponseWriter, message string, err error) {
 	m.Log.Warn(message,
-		zap.String("ip", r.RemoteAddr),
+		zap.String(constvars.LoggingClientIPKey, m.apiKeyLimitKey(r)),
+		zap.String(constvars.LoggingRemoteAddrKey, r.RemoteAddr),
 		zap.String("endpoint", r.URL.Path),
 		zap.String("method", r.Method),
 		zap.String("user_agent", r.UserAgent()))
@@ -49,8 +50,15 @@ func (m *Middlewares) APIKeyAuth(next http.Handler) http.Handler {
 			return
 		}
 
+		key := m.apiKeyLimitKey(r)
+		if m.apiKeyBlocked(key) {
+			writeAPIKeyBlocked(w)
+			return
+		}
+
 		if !validAPIKey(apiKey, m.InternalConfig.App.SuperadminAPIKey) {
-			utils.BuildErrorResponse(m.Log, w, exceptions.ErrInvalidAPIKey(nil))
+			m.recordAPIKeyFailure(w, r, key)
+			m.rejectAPIKey(r, w, "Invalid API key provided", exceptions.ErrInvalidAPIKey(nil))
 			return
 		}
 
@@ -80,7 +88,14 @@ func (m *Middlewares) RequireSuperadminAPIKey(next http.Handler) http.Handler {
 			return
 		}
 
+		key := m.apiKeyLimitKey(r)
+		if m.apiKeyBlocked(key) {
+			writeAPIKeyBlocked(w)
+			return
+		}
+
 		if !validAPIKey(apiKey, m.InternalConfig.App.SuperadminAPIKey) {
+			m.recordAPIKeyFailure(w, r, key)
 			m.rejectAPIKey(r, w, "Invalid superadmin API key provided", exceptions.ErrInvalidAPIKey(nil))
 			return
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/konsulin-care/konsulin-api/internal/app/config"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/casbin/casbin/v2"
 	"github.com/fsnotify/fsnotify"
+	"github.com/go-chi/httprate"
 	"go.uber.org/zap"
 )
 
@@ -163,6 +165,11 @@ type (
 		// PostFHIRProxyHooks run after a successful FHIR proxy response (status < 400), before response filtering.
 		// Hooks are called synchronously; on error the middleware only logs and continues.
 		PostFHIRProxyHooks []PostFHIRProxyHook
+
+		// apiKeyLimiter records failed API-key attempts per client IP. It is
+		// built lazily so struct-literal Middlewares values stay usable.
+		apiKeyLimiterOnce sync.Once
+		apiKeyLimiter     *httprate.RateLimiter
 	}
 )
 
