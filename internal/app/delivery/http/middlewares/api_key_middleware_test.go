@@ -13,6 +13,75 @@ import (
 	"go.uber.org/zap"
 )
 
+func TestValidAPIKey(t *testing.T) {
+	const key = "test-superadmin-api-key-12345"
+
+	t.Run("Exact match", func(t *testing.T) {
+		assert.True(t, validAPIKey(key, key))
+	})
+
+	t.Run("Different key", func(t *testing.T) {
+		assert.False(t, validAPIKey("some-other-key", key))
+	})
+
+	t.Run("Prefix of key", func(t *testing.T) {
+		assert.False(t, validAPIKey("test-superadmin", key))
+	})
+
+	t.Run("Longer key", func(t *testing.T) {
+		assert.False(t, validAPIKey(key+"extra", key))
+	})
+
+	t.Run("Empty configured key never matches", func(t *testing.T) {
+		assert.False(t, validAPIKey(key, ""))
+		assert.False(t, validAPIKey("", ""))
+	})
+}
+
+func TestEmptyConfiguredAPIKey(t *testing.T) {
+	logger := zap.NewNop()
+	internalConfig := &config.InternalConfig{
+		App: config.App{
+			SuperadminAPIKey: "",
+		},
+	}
+
+	middlewares := &Middlewares{
+		Log:            logger,
+		InternalConfig: internalConfig,
+	}
+
+	const providedKey = "some-non-empty-key"
+
+	t.Run("APIKeyAuth rejects non-empty key", func(t *testing.T) {
+		req := httptest.NewRequest("POST", "/api/v1/some-endpoint", nil)
+		req.Header.Set(HeaderAPIKey, providedKey)
+
+		handler := middlewares.APIKeyAuth(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+			t.Error("handler should not be called when configured key is empty")
+		}))
+
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusUnauthorized, rr.Code, "should return 401 Unauthorized for invalid-key error")
+	})
+
+	t.Run("RequireSuperadminAPIKey rejects non-empty key", func(t *testing.T) {
+		req := httptest.NewRequest("POST", "/api/v1/auth/magiclink", nil)
+		req.Header.Set(HeaderAPIKey, providedKey)
+
+		handler := middlewares.RequireSuperadminAPIKey(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+			t.Error("handler should not be called when configured key is empty")
+		}))
+
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusUnauthorized, rr.Code, "should return 401 Unauthorized for invalid-key error")
+	})
+}
+
 func TestRequireSuperadminAPIKey(t *testing.T) {
 	logger := zap.NewNop()
 

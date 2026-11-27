@@ -2,6 +2,8 @@ package middlewares
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"net/http"
 
 	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
@@ -12,6 +14,17 @@ import (
 )
 
 const HeaderAPIKey = "x-api-key"
+
+// validAPIKey reports whether got equals the configured want key. An empty
+// configured key never matches, and the comparison is constant-time.
+func validAPIKey(got, want string) bool {
+	if want == "" {
+		return false
+	}
+	gotHash := sha256.Sum256([]byte(got))
+	wantHash := sha256.Sum256([]byte(want))
+	return subtle.ConstantTimeCompare(gotHash[:], wantHash[:]) == 1
+}
 
 // rejectAPIKey logs a warning with request metadata and writes an error
 // response for a bad API key.
@@ -36,7 +49,7 @@ func (m *Middlewares) APIKeyAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		if apiKey != m.InternalConfig.App.SuperadminAPIKey {
+		if !validAPIKey(apiKey, m.InternalConfig.App.SuperadminAPIKey) {
 			utils.BuildErrorResponse(m.Log, w, exceptions.ErrInvalidAPIKey(nil))
 			return
 		}
@@ -67,7 +80,7 @@ func (m *Middlewares) RequireSuperadminAPIKey(next http.Handler) http.Handler {
 			return
 		}
 
-		if apiKey != m.InternalConfig.App.SuperadminAPIKey {
+		if !validAPIKey(apiKey, m.InternalConfig.App.SuperadminAPIKey) {
 			m.rejectAPIKey(r, w, "Invalid superadmin API key provided", exceptions.ErrInvalidAPIKey(nil))
 			return
 		}
