@@ -1,9 +1,11 @@
 package middlewares
 
 import (
-	"net"
 	"net/http"
+	"net/netip"
 	"time"
+
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
 
 	"github.com/go-chi/httprate"
 )
@@ -21,22 +23,37 @@ func (m *Middlewares) ConditionalRateLimit(normalLimiter, apiKeyLimiter func(nex
 	}
 }
 
-// remoteAddrKey derives the rate-limit key from r.RemoteAddr, the TCP peer
-// that opened the connection. It is a byte-for-byte clone of the deprecated
-// httprate.KeyByIP: SplitHostPort on RemoteAddr (raw fallback), then
-// CanonicalizeIP (IPv4 unchanged, IPv6 masked to /64). Kept private so the
-// trust model stays explicit while the keying contract is unchanged.
-func remoteAddrKey(r *http.Request) (string, error) {
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		ip = r.RemoteAddr
+// canonicalClientIP resolves the real client IP (honouring trusted proxies) and
+// canonicalises it: IPv4 unchanged, IPv6 masked to its /64 network.
+func canonicalClientIP(r *http.Request, trusted []netip.Prefix) string {
+	return httprate.CanonicalizeIP(resolveClientIP(r, trusted))
+}
+
+// clientIPKey returns a rate-limit key based solely on the canonical client IP.
+// It is used for API-key traffic, which has no user identity.
+func clientIPKey(trusted []netip.Prefix) httprate.KeyFunc {
+	return func(r *http.Request) (string, error) {
+		return canonicalClientIP(r, trusted), nil
 	}
-	return httprate.CanonicalizeIP(ip), nil
+}
+
+// normalKey returns a rate-limit key that prefers the authenticated user id
+// ("user:<uid>") and falls back to the canonical client IP ("ip:<ip>") when the
+// context holds no real user (missing, empty or the anonymous guest marker).
+func normalKey(trusted []netip.Prefix) httprate.KeyFunc {
+	return func(r *http.Request) (string, error) {
+		if uid, ok := r.Context().Value(constvars.CONTEXT_UID).(string); ok && uid != "" && uid != "anonymous" {
+			return "user:" + uid, nil
+		}
+		return "ip:" + canonicalClientIP(r, trusted), nil
+	}
 }
 
 // CreateRateLimiters creates the rate limiters for normal and API key requests
 func (m *Middlewares) CreateRateLimiters() (normalLimiter, apiKeyLimiter func(next http.Handler) http.Handler) {
-	normalLimiter = httprate.LimitBy(m.InternalConfig.App.MaxRequests, time.Second, remoteAddrKey)
-	apiKeyLimiter = httprate.LimitBy(m.InternalConfig.App.SuperadminAPIKeyRateLimit, time.Second, remoteAddrKey)
+	appConfig := m.InternalConfig.App
+	trusted := appConfig.TrustedProxies
+	normalLimiter = httprate.LimitBy(appConfig.MaxRequests, time.Second, normalKey(trusted))
+	apiKeyLimiter = httprate.LimitBy(appConfig.SuperadminAPIKeyRateLimit, time.Second, clientIPKey(trusted))
 	return normalLimiter, apiKeyLimiter
 }
