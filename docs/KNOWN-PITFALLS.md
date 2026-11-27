@@ -17,9 +17,38 @@ Documented traps and gotchas. Update this file incrementally when discovering ne
 
 ## Rate Limiting Gaps
 
-- Rate limiting uses a token bucket algorithm backed by Redis
-- It works per-user and per-API-key but **lacks distributed coordination** across instances
-- If scaling to multiple API gateway instances, rate limits are per-instance, not global
+- Rate limiting uses `httprate`'s in-memory counter (per process). It is **not**
+  backed by Redis and has **no distributed coordination**: each gateway instance
+  enforces its own budget, so N instances allow up to N times the configured rate.
+- Keys are real per-client keys, not the BFF/Traefik peer:
+  - verified sessions: `user:<uid>` (set by `SessionOptional`)
+  - everything else: `ip:` + `httprate.CanonicalizeIP(clientIP)` (IPv6 masked to /64)
+  - failed superadmin API keys: canonical client IP, fixed budget of 10 failures
+    per minute, blocked before the constant-time key comparison (so a blocked IP
+    gets `429` + `Retry-After: 60` even with a valid key)
+- The anonymous-session `guest_id` JWT is never used as a key.
+- Client IP resolution depends on `APP_TRUSTED_PROXIES`: only peers inside a
+  trusted prefix may supply `X-Forwarded-For`; the header is walked right-to-left
+  and the first untrusted, parseable IP wins (an unparseable entry stops the walk
+  and falls back to the peer). `X-Real-IP` is never read. Empty config = key on
+  `RemoteAddr` only.
+- Deployment caveats
+  (see the README section on `APP_TRUSTED_PROXIES` for details):
+  - The BFF must call the API via its **internal Coolify service address**. Going
+    through the public URL makes Traefik strip the BFF's `X-Forwarded-For` and
+    every request is attributed to the BFF.
+  - **Do not publish the API port.** A published port bypasses Traefik, so the
+    API sees the client socket directly and no headers are needed — but mixing
+    both paths produces inconsistent keys.
+  - If the Coolify network is **IPv4-only**, IPv6 visitors show up as the bridge
+    gateway address, so they share a bucket.
+  - Trusting the shared Coolify subnet lets **any container on that subnet choose
+    its own rate-limit key**. This is an accepted risk; the proxy is inside the
+    trust boundary.
+  - Traefik's default (no `forwardedHeaders.insecure`, no
+    `forwardedHeaders.trustedIPs`) strips client-supplied `X-Forwarded-*` and
+    appends the socket IP. Do not enable `insecure`: it would let any visitor
+    spoof its own client IP.
 
 ## SuperTokens Configuration
 

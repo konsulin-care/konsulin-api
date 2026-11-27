@@ -259,6 +259,58 @@ Request processing follows this middleware order:
 8. Rate limiting
 9. Error handling
 
+### Rate Limiting and `APP_TRUSTED_PROXIES`
+
+Rate limiting runs in memory (per process) via `httprate`. The key depends on the
+request:
+
+- authenticated sessions are keyed per user (`user:<uid>`)
+- everything else is keyed per client IP (`httprate.CanonicalizeIP`, IPv6 masked to /64)
+- the failed superadmin API-key budget is keyed per canonical client IP
+
+Resolving the *real* client IP behind Traefik (Coolify) requires telling the
+backend which peers may set `X-Forwarded-For`. That is `APP_TRUSTED_PROXIES`, a
+comma-separated list of CIDRs or bare IPs (a bare IPv4 becomes `/32`, a bare
+IPv6 becomes `/128`). Invalid entries stop the server at startup. Empty means no
+trusted proxies: the client is the TCP peer (`RemoteAddr`) and all
+`X-Forwarded-For` / `X-Real-IP` headers are ignored.
+
+**Local development** — Traefik is not in front of the dev server:
+
+```bash
+APP_TRUSTED_PROXIES=127.0.0.1/32,::1/128
+```
+
+**Production (Coolify)** — trust the Docker network subnet(s) that Traefik and the
+BFF live on. List them with:
+
+```bash
+docker network inspect coolify --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'
+```
+
+Put the printed subnet(s) into `APP_TRUSTED_PROXIES`, including the IPv6 subnet if
+the output has one. Cross-check against the `remote_addr` field in request logs
+after deploy: it must be inside one of the trusted subnets, and `client_ip` must be
+the actual visitor. If they disagree, the list is wrong.
+
+Operational rules that keep client IPs meaningful:
+
+- The BFF must call this API over its **internal Coolify service address**, not the
+  public URL. Routing through the public URL sends the request back through
+  Traefik, which **strips the BFF's `X-Forwarded-For`** and the API then sees the
+  BFF as the client.
+- **Do not publish the API port** (`ports:` in the service definition). A published
+  port gives clients a path that bypasses Traefik entirely, so `RemoteAddr` is the
+  only thing the API sees.
+- If the Coolify network is **IPv4-only**, IPv6 visitors appear as the bridge
+  gateway address rather than their own address. Trusting the shared subnet is a
+  deliberate, accepted risk: any container on that subnet can pick its own
+  rate-limit key. The alternative — not trusting the subnet — lumps every visitor
+  behind Traefik into one bucket.
+- Traefik's default configuration (no `forwardedHeaders.insecure` and no
+  `forwardedHeaders.trustedIPs`) discards client-supplied `X-Forwarded-*` headers
+  and appends only the socket IP, which is exactly what this model assumes.
+
 ## Contributing
 
 We welcome contributions from team members. Please follow the established coding standards and architecture patterns.
