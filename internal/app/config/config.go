@@ -43,6 +43,13 @@ func init() {
 
 func loadInternalConfigWithEnv() (*InternalConfig, error) {
 	gatewayURL := strings.TrimSpace(utils.GetEnvString("APP_GATEWAY_URL", ""))
+	trustedProxies, err := parseTrustedProxies(utils.GetEnvString("APP_TRUSTED_PROXIES", ""))
+	if err != nil {
+		return nil, err
+	}
+	if len(trustedProxies) > 0 {
+		log.Printf("APP_TRUSTED_PROXIES: trusting X-Forwarded-For from %v", trustedProxies)
+	}
 	cfg := &InternalConfig{
 		App: App{
 			// General App Settings with Defaults
@@ -67,6 +74,7 @@ func loadInternalConfigWithEnv() (*InternalConfig, error) {
 			OrganizationName:          utils.GetEnvString("APP_ORGANIZATION_NAME", "Konsulin"),
 			DataDir:                   utils.GetEnvString("APP_DATA_DIR", "./data"),
 			Pepper:                    utils.GetEnvString("APP_PEPPER", ""), // Sensitive
+			TrustedProxies:            trustedProxies,
 		},
 		FHIR: AppFHIR{
 			BaseUrl: utils.GetEnvString("APP_FHIR_BASE_URL", "http://localhost:8080/fhir/"),

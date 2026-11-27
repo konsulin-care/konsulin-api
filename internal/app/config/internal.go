@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"strings"
 
 	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
@@ -35,6 +36,8 @@ type App struct {
 	OrganizationName            string `mapstructure:"organization_name"`
 	DataDir                     string `mapstructure:"data_dir"`
 	Pepper                      string `mapstructure:"pepper"` // Sensitive — never logged
+	// TrustedProxies maps APP_TRUSTED_PROXIES: peers allowed to set X-Forwarded-For.
+	TrustedProxies []netip.Prefix `mapstructure:"trusted_proxies"`
 }
 
 type AppFHIR struct {
