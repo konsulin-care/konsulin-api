@@ -38,12 +38,36 @@ payment flow test those rules for real.
 | `BLAZE_BASE_URL` | Blaze FHIR base for direct seeds and cleanup | `http://localhost:8080` |
 | `SUPERADMIN_API_KEY` | Gateway API key for `fhir/admin/*`, `cleanup/delete-organization` | set in `docs/api/.env` (CI: `CI_SUPERADMIN_API_KEY` environment secret) |
 | `ORGANIZATION` | Boot organization name | `organization-name` |
+| `MAILINATOR_BASE_URL` | Mailbox API base for the magic-link inbox poll; unset = real Mailinator API | `http://localhost:8081/magiclink/api/v2` (CI stub) |
 
 `docs/api/.env` holds these (untracked; `.env.example` is the template).
 `scripts/bru-run.sh` loads it without executing shell and exports the vars —
 `{{process.env.X}}` interpolation in requests resolves from that export.
 `BLAZE_BASE_URL` falls back to `http://localhost:8080` in the script even when
 the `.env` lacks it.
+
+### Magic Link and the CI Stub
+
+Magic links no longer travel through `HOOK_URL`: the backend enqueues the
+gateway's `send-magiclink` listing on the automation party, and the gateway
+delivers it as a sealed `ks-delivery` envelope. A federated local run therefore
+needs **both** the gateway **and** the CI stub — the gateway alone delivers the
+sealed envelope, and only the stub turns it back into a readable mailbox.
+
+The stub (`scripts/ci/stub/`) exposes:
+
+- a Mailinator-shaped mailbox API under `/magiclink/api/v2` — set
+  `MAILINATOR_BASE_URL=http://localhost:8081/magiclink/api/v2` so the Bruno
+  inbox poll reads from it;
+- a provider receiver at `/provider/invoke` that handles the signed
+  `ks-delivery` payload.
+
+The `send-magiclink` listing must be enlisted at the stub's
+`/provider/invoke` using the `PROVIDER_*` credentials
+(`PROVIDER_PARTY_ID`, `PROVIDER_GATEWAY_JWKS_URL`, `PROVIDER_ENC_PRIVATE_KEY`,
+`PROVIDER_REPLY_ENC_PUBLIC_KEY`) emitted by
+`scripts/ci/gateway-bootstrap.sh`. Without enrolment the delivery is dropped
+and the journey bails at "Consume Code" with an empty inbox.
 
 ## Running the Suite
 
