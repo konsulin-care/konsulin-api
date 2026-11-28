@@ -27,33 +27,50 @@ runtime:
         const org = bru.getProcessEnv("ORGANIZATION");
         const mailinatorBase =
           bru.getProcessEnv("MAILINATOR_BASE_URL") || "https://api.mailinator.com/api/v2";
+        const inboxUrl = `${mailinatorBase}/domains/public/inboxes/${org}`;
 
-        await bru.sendRequest(
-          {
-            method: "GET",
-            url: `${mailinatorBase}/domains/public/inboxes/${org}`
-          },
-          function(err, res) {
-            if (err) {
-              console.error("Error: ", err);
-              return;
-            }
-            const retries = parseInt(bru.getVar("mailinator_retry") || "0", 10);
+        async function fetchInbox() {
+          try {
+            const res = await bru.sendRequest({ method: "GET", url: inboxUrl });
             const body = res.data;
-            const msgs = (body && body.msgs) || [];
-            if (msgs.length === 0) {
-              throw new Error(
-                "no magic-link message in inbox — check HOOK_URL delivery to magiclink-stub"
-              );
-            }
-            const newest = msgs.reduce(
-              (a, b) => a.seconds_ago < b.seconds_ago? a : b
-            );
-            bru.setVar("messageId", newest.id)
-         }
-        )
+            return { status: res.status, msgs: (body && body.msgs) || [] };
+          } catch (err) {
+            const body = err && err.response ? err.response.data : null;
+            return { status: (err && err.status) || 0, msgs: (body && body.msgs) || [] };
+          }
+        }
+
+        const MAX_ATTEMPTS = 6;
+        let inbox = { status: 0, msgs: [] };
+        for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+          inbox = await fetchInbox();
+          if (inbox.msgs.length > 0) {
+            break;
+          }
+          if (attempt < MAX_ATTEMPTS) {
+            bru.sleep(5000);
+          }
+        }
+
+        if (inbox.msgs.length === 0) {
+          throw new Error(
+            `no magic-link message in inbox ${inboxUrl} after ${MAX_ATTEMPTS} attempts ` +
+              `(last HTTP status ${inbox.status}) — gateway delivers the send-magiclink ` +
+              `listing from the automation party via the stub /magiclink/api/v2 base`
+          );
+        }
+
+        const msgs = inbox.msgs;
+        const newest = msgs.reduce(
+          (a, b) => a.seconds_ago < b.seconds_ago? a : b
+        );
+        bru.setVar("messageId", newest.id)
 
         const messageId = bru.getVar("messageId");
+
+        if (!messageId) {
+          throw new Error("no message id resolved from inbox " + inboxUrl);
+        }
 
         await bru.sendRequest(
           {
