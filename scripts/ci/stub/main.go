@@ -6,7 +6,6 @@
 // Routes:
 //
 //	Magiclink:
-//	  POST /magiclink/send-magiclink                — app webhook forwarder target
 //	  GET  /magiclink/api/v2/domains/public/inboxes/:org  — mailbox listing
 //	  GET  /magiclink/api/v2/domains/public/messages/:id/links — magic-link URLs
 //
@@ -100,7 +99,6 @@ func newRouter() *http.ServeMux {
 	mux.HandleFunc("GET /health", handleHealth)
 
 	// Magiclink routes — all under /magiclink/
-	mux.HandleFunc("POST /magiclink/send-magiclink", handleSendMagiclink)
 	mux.HandleFunc("GET /magiclink/api/v2/domains/public/inboxes/{org}", handleInboxListing)
 	mux.HandleFunc("GET /magiclink/api/v2/domains/public/messages/{id}/links", handleMessageLinks)
 

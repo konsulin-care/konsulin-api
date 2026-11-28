@@ -25,44 +25,51 @@ func TestHealthReturns200(t *testing.T) {
 	}
 }
 
-// ── Magiclink: send-magiclink ────────────────────────────────────────────
+// ── Magiclink: storeMagiclink ────────────────────────────────────────────
 
-func TestSendMagiclinkStoresLink(t *testing.T) {
+func TestStoreMagiclinkFilesByLocalPart(t *testing.T) {
+	storeMagiclink("org1@mailinator.com", "https://app.example.com/verify?token=abc123")
+
+	mux := setupTestServer()
+	req := httptest.NewRequest(http.MethodGet, "/magiclink/api/v2/domains/public/inboxes/org1", http.NoBody)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+
+	var resp struct {
+		Msgs []struct {
+			ID string `json:"id"`
+		} `json:"msgs"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	if len(resp.Msgs) != 1 {
+		t.Fatalf("expected 1 message for local part org1, got %d", len(resp.Msgs))
+	}
+	if resp.Msgs[0].ID == "" {
+		t.Fatal("message ID should not be empty")
+	}
+}
+
+func TestSendMagiclinkRouteRemoved(t *testing.T) {
 	mux := setupTestServer()
 
 	body, _ := json.Marshal(map[string]any{
 		"url":   "https://app.example.com/verify?token=abc123",
 		"exp":   60,
-		"email": "user@org1.example.com",
+		"email": "user@mailinator.com",
 	})
 	req := httptest.NewRequest(http.MethodPost, "/magiclink/send-magiclink", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
-
-	var resp map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("invalid JSON response: %v", err)
-	}
-	if resp["success"] != true {
-		t.Fatalf("expected success=true, got %v", resp["success"])
-	}
-}
-
-func TestSendMagiclinkBadJSON(t *testing.T) {
-	mux := setupTestServer()
-
-	req := httptest.NewRequest(http.MethodPost, "/magiclink/send-magiclink", bytes.NewReader([]byte("not json")))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, req)
-
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d", w.Code)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d", w.Code)
 	}
 }
 
@@ -71,20 +78,8 @@ func TestSendMagiclinkBadJSON(t *testing.T) {
 func TestInboxListingReturnsMsgs(t *testing.T) {
 	mux := setupTestServer()
 
-	// First, send a magic link to seed the inbox
-	body, _ := json.Marshal(map[string]any{
-		"url":   "https://app.example.com/verify?token=test123",
-		"exp":   60,
-		"email": "inbox-test@myorg.example.com",
-	})
-	sendReq := httptest.NewRequest(http.MethodPost, "/magiclink/send-magiclink", bytes.NewReader(body))
-	sendReq.Header.Set("Content-Type", "application/json")
-	sendW := httptest.NewRecorder()
-	mux.ServeHTTP(sendW, sendReq)
-
-	if sendW.Code != http.StatusOK {
-		t.Fatalf("send failed: %d", sendW.Code)
-	}
+	// Seed the inbox through the store helper.
+	storeMagiclink("myorg@mailinator.com", "https://app.example.com/verify?token=test123")
 
 	// Then, query the inbox
 	req := httptest.NewRequest(http.MethodGet, "/magiclink/api/v2/domains/public/inboxes/myorg", http.NoBody)
@@ -139,16 +134,8 @@ func TestInboxListingEmpty(t *testing.T) {
 func TestMessageLinksReturnsURLs(t *testing.T) {
 	mux := setupTestServer()
 
-	// Send a magic link to get a message ID
-	body, _ := json.Marshal(map[string]any{
-		"url":   "https://app.example.com/verify?token=linktest",
-		"exp":   60,
-		"email": "links-test@linkorg.example.com",
-	})
-	sendReq := httptest.NewRequest(http.MethodPost, "/magiclink/send-magiclink", bytes.NewReader(body))
-	sendReq.Header.Set("Content-Type", "application/json")
-	sendW := httptest.NewRecorder()
-	mux.ServeHTTP(sendW, sendReq)
+	// Seed the inbox to get a message ID.
+	storeMagiclink("linkorg@mailinator.com", "https://app.example.com/verify?token=linktest")
 
 	// Get the inbox to find the message ID
 	inboxReq := httptest.NewRequest(http.MethodGet, "/magiclink/api/v2/domains/public/inboxes/linkorg", http.NoBody)

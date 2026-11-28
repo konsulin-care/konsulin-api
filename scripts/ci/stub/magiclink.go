@@ -4,15 +4,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 )
 
 // magiclinkStore holds in-memory state for magic link deliveries.
-// Each entry maps an org prefix to a list of messages (keyed by email prefix).
+// Each entry maps an inbox (the email local part) to a list of messages.
 type magiclinkStore struct {
 	mu        sync.RWMutex
 	nextMsgID int
-	inboxes   map[string][]magiclinkMessage // org -> messages
+	inboxes   map[string][]magiclinkMessage // local part -> messages
 }
 
 type magiclinkMessage struct {
@@ -26,45 +27,31 @@ var store = &magiclinkStore{
 	inboxes:   make(map[string][]magiclinkMessage),
 }
 
-// handleSendMagiclink receives the app's webhook payload {url, exp, email}
-// and files the link in the mailbox of the org derived from the email prefix.
-func handleSendMagiclink(w http.ResponseWriter, r *http.Request) {
-	var payload struct {
-		URL   string `json:"url"`
-		Exp   int    `json:"exp"`
-		Email string `json:"email"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid JSON"})
-		return
-	}
-
-	org := extractOrg(payload.Email)
+// storeMagiclink files one magic-link URL in the inbox of the email's local
+// part, mirroring how Mailinator addresses public inboxes:
+// "<local-part>@mailinator.com" -> inbox "<local-part>".
+// Parameters: email is the recipient address; url is the magic-link URL.
+func storeMagiclink(email, url string) {
+	inbox := extractInbox(email)
 
 	store.mu.Lock()
 	msgID := fmt.Sprintf("msg_%d", store.nextMsgID)
 	store.nextMsgID++
-	store.inboxes[org] = append(store.inboxes[org], magiclinkMessage{
+	store.inboxes[inbox] = append(store.inboxes[inbox], magiclinkMessage{
 		ID:         msgID,
 		SecondsAgo: 0,
-		Links:      []string{payload.URL},
+		Links:      []string{url},
 	})
 	store.mu.Unlock()
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"success": true,
-		"message": "magic link stubbed",
-	})
 }
 
-// handleInboxListing returns all messages for the given org, shaped like the
+// handleInboxListing returns all messages for the given inbox, shaped like the
 // Mailinator public inbox API: {msgs: [{id, seconds_ago}]}.
 func handleInboxListing(w http.ResponseWriter, r *http.Request) {
-	org := r.PathValue("org")
+	inbox := r.PathValue("org")
 
 	store.mu.RLock()
-	msgs := store.inboxes[org]
+	msgs := store.inboxes[inbox]
 	store.mu.RUnlock()
 
 	type msgJSON struct {
@@ -101,27 +88,15 @@ func handleMessageLinks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"links": links})
 }
 
-// extractOrg derives the org identifier from an email address by extracting
-// the domain prefix — the substring between '@' and the first '.'.
-// e.g. "user@myorg.example.com" → "myorg"
-func extractOrg(email string) string {
-	atIdx := -1
-	for i, c := range email {
-		if c == '@' {
-			atIdx = i
-			break
-		}
-	}
+// extractInbox derives the Mailinator public inbox from an email address by
+// taking the local part — the substring before '@'.
+// e.g. "user@mailinator.com" → "user"
+func extractInbox(email string) string {
+	atIdx := strings.IndexByte(email, '@')
 	if atIdx < 0 {
 		return email
 	}
-	domain := email[atIdx+1:]
-	for i, c := range domain {
-		if c == '.' {
-			return domain[:i]
-		}
-	}
-	return domain
+	return email[:atIdx]
 }
 
 // writeJSON encodes payload as JSON and writes it to w.
