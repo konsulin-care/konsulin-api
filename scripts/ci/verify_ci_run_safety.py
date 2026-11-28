@@ -230,7 +230,7 @@ EXPECTED_DOCS_ENV = (
     + "\nBLAZE_BASE_URL=http://localhost:8080"
     + "\nSUPERADMIN_API_KEY=" + HOSTILE["XINJECT_SUPERADMIN"]
     + "\nORGANIZATION=" + HOSTILE["XINJECT_ORGANIZATION"]
-    + "\nMAILINATOR_BASE_URL=http://localhost:8081/api/v2"
+    + "\nMAILINATOR_BASE_URL=http://localhost:8081/magiclink/api/v2"
     + "\nXENDIT_CALLBACK_TOKEN=" + HOSTILE["XINJECT_XENDIT_TOKEN"]
     + "\n"
 )
