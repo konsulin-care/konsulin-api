@@ -14,7 +14,8 @@
 #   5. grants the automation party the listing:enlist capability and
 #      enlists the stub listings (POST /v1/listings): send-magiclink,
 #      notify-provider, modify-profile, update-avatar, interpret,
-#      send-wa-link — all pointing at the CI stub server;
+#      send-wa-link — all pointing at the CI stub's provider receiver
+#      ($STUB_BASE_URL/provider/invoke);
 #   6. prints the backend APP_* values the CI app service needs, and
 #      appends them to $GITHUB_ENV when running under GitHub Actions.
 #
@@ -28,7 +29,8 @@
 #
 # Output (stdout and $GITHUB_ENV): APP_GATEWAY_URL, APP_PARTY_ID,
 # APP_PARTY_PRIVATE_KEY, APP_PARTY_ENC_PRIVATE_KEY,
-# APP_PARTY_ENROLLMENT_TOKEN, APP_AUTOMATION_PARTY_ID.
+# APP_PARTY_ENROLLMENT_TOKEN, APP_AUTOMATION_PARTY_ID,
+# APP_AUTOMATION_ENC_PRIVATE_KEY, APP_BACKEND_ENC_PUBLIC_KEY.
 #
 # Requires: POSIX sh, curl, openssl 3+ (Ed25519 pkeyutl -rawin).
 set -eu
@@ -237,7 +239,7 @@ request POST "/v1/admin/parties/$AUTOMATION_PID/capabilities" \
   '{"capability":"listing:enlist"}' "$ADMIN_TOKEN"
 log "granted listing:enlist to $AUTOMATION_PID"
 
-enlist send-magiclink "$STUB_BASE_URL/magiclink/send-magiclink"
+enlist send-magiclink "$STUB_BASE_URL/provider/invoke"
 enlist notify-provider "$STUB_BASE_URL/provider/invoke"
 enlist modify-profile "$STUB_BASE_URL/provider/invoke"
 enlist update-avatar "$STUB_BASE_URL/provider/invoke"
@@ -250,4 +252,6 @@ emit APP_PARTY_PRIVATE_KEY "$BACKEND_SEED"
 emit APP_PARTY_ENC_PRIVATE_KEY "$BACKEND_ENC_SEED"
 emit APP_PARTY_ENROLLMENT_TOKEN "$BACKEND_TOKEN"
 emit APP_AUTOMATION_PARTY_ID "$AUTOMATION_PID"
+emit APP_AUTOMATION_ENC_PRIVATE_KEY "$AUTOMATION_ENC_SEED"
+emit APP_BACKEND_ENC_PUBLIC_KEY "$BACKEND_ENC_PUB"
 log "gateway bootstrap complete"
