@@ -28,6 +28,17 @@ const (
 // errorKey is the shared JSON field name of the stub's error responses.
 const errorKey = "error"
 
+// providerServiceMagiclink is the gateway service name of the magic-link
+// delivery; such deliveries are filed into the magiclink stub's inbox
+// instead of being recorded as a generic webhook payload.
+const providerServiceMagiclink = "send-magiclink"
+
+// magiclinkPayload is the application payload of a send-magiclink delivery.
+type magiclinkPayload struct {
+	URL   string `json:"url"`
+	Email string `json:"email"`
+}
+
 // providerRecord is one opened delivery as served at GET /provider/last.
 type providerRecord struct {
 	Payload   string `json:"payload"`
@@ -192,6 +203,14 @@ func (h *providerHandler) handleDelivery(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{errorKey: "envelope rejected"})
 		return
+	}
+	if claims.Service == providerServiceMagiclink {
+		var ml magiclinkPayload
+		if err := json.Unmarshal(data, &ml); err != nil || ml.URL == "" || ml.Email == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{errorKey: "invalid magiclink payload"})
+			return
+		}
+		storeMagiclink(ml.Email, ml.URL)
 	}
 	providerLast.set(&providerRecord{
 		Payload:   string(data),

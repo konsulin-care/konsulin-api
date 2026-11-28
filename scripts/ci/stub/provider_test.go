@@ -71,16 +71,17 @@ func newProviderTestEnv(t *testing.T) *providerTestEnv {
 }
 
 // sealRequest seals one bound request envelope to the stub's X25519 key.
-// Parameters: t is the test harness; payload is the application payload.
+// Parameters: t is the test harness; service is the bound service name;
+// payload is the application payload.
 // Returns: the compact JWE.
-func (e *providerTestEnv) sealRequest(t *testing.T, payload string) string {
+func (e *providerTestEnv) sealRequest(t *testing.T, service, payload string) string {
 	t.Helper()
 	kid, err := envelope.EncJWK(e.providerPub)
 	require.NoError(t, err)
 	compact, err := envelope.SealBound([]byte(payload), kid.Kid, e.providerPub, envelope.Binding{
 		From:    providerTestSenderID,
 		To:      providerTestPartyID,
-		Service: providerTestService,
+		Service: service,
 	})
 	require.NoError(t, err)
 	return compact
@@ -88,10 +89,10 @@ func (e *providerTestEnv) sealRequest(t *testing.T, payload string) string {
 
 // mintDelivery mints a gateway-signed ks-delivery+jwt whose body_sha256
 // covers the exact delivery body bytes.
-// Parameters: t is the test harness; body is the request body; webhookID is
-// the invocation id (webhook_id claim).
+// Parameters: t is the test harness; service is the service claim; body is
+// the request body; webhookID is the invocation id (webhook_id claim).
 // Returns: the compact token.
-func (e *providerTestEnv) mintDelivery(t *testing.T, body []byte, webhookID string) string {
+func (e *providerTestEnv) mintDelivery(t *testing.T, service string, body []byte, webhookID string) string {
 	t.Helper()
 	sum := sha256.Sum256(body)
 	now := time.Now()
@@ -101,7 +102,7 @@ func (e *providerTestEnv) mintDelivery(t *testing.T, body []byte, webhookID stri
 		"sub":         providerTestSenderID,
 		"purpose":     wire.PurposeWebhookDelivery,
 		"webhook_id":  webhookID,
-		"service":     providerTestService,
+		"service":     service,
 		"body_sha256": base64.RawURLEncoding.EncodeToString(sum[:]),
 		"iat":         now.Unix(),
 		"exp":         now.Add(5 * time.Minute).Unix(),
@@ -143,6 +144,18 @@ func (e *providerTestEnv) getLast(t *testing.T) *httptest.ResponseRecorder {
 	return rec
 }
 
+// getInbox requests the magiclink inbox listing for a local part.
+// Parameters: t is the test harness; localPart is the inbox name.
+// Returns: the recorded response.
+func (e *providerTestEnv) getInbox(t *testing.T, localPart string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet,
+		"/magiclink/api/v2/domains/public/inboxes/"+localPart, nil)
+	rec := httptest.NewRecorder()
+	e.mux.ServeHTTP(rec, req)
+	return rec
+}
+
 // TestProviderDeliveryValidTokenRecordsPayload covers the contract: a valid
 // gateway-signed delivery is answered 200 and its opened payload is
 // returned by GET /provider/last.
@@ -151,10 +164,10 @@ func (e *providerTestEnv) getLast(t *testing.T) *httptest.ResponseRecorder {
 func TestProviderDeliveryValidTokenRecordsPayload(t *testing.T) {
 	env := newProviderTestEnv(t)
 	const payload = `{"template":"qc"}`
-	compact := env.sealRequest(t, payload)
+	compact := env.sealRequest(t, providerTestService, payload)
 	body, err := json.Marshal(wire.DeliveryBody{Envelope: compact, ResultTicket: "tk-provider-1"})
 	require.NoError(t, err)
-	token := env.mintDelivery(t, body, "wh-provider-1")
+	token := env.mintDelivery(t, providerTestService, body, "wh-provider-1")
 
 	rec := env.postDelivery(t, token, "wh-provider-1", body)
 	require.Equal(t, http.StatusOK, rec.Code,
@@ -176,7 +189,7 @@ func TestProviderDeliveryValidTokenRecordsPayload(t *testing.T) {
 // Returns nothing; fails on any deviation.
 func TestProviderDeliveryMissingOrInvalidTokenUnauthorized(t *testing.T) {
 	env := newProviderTestEnv(t)
-	compact := env.sealRequest(t, `{"template":"qc"}`)
+	compact := env.sealRequest(t, providerTestService, `{"template":"qc"}`)
 	body, err := json.Marshal(wire.DeliveryBody{Envelope: compact, ResultTicket: "tk-provider-2"})
 	require.NoError(t, err)
 
@@ -202,10 +215,10 @@ func TestProviderDeliveryMissingOrInvalidTokenUnauthorized(t *testing.T) {
 func TestProviderSyncDeliveryRepliesSealed(t *testing.T) {
 	env := newProviderTestEnv(t)
 	const payload = `{"template":"qc-sync"}`
-	compact := env.sealRequest(t, payload)
+	compact := env.sealRequest(t, providerTestService, payload)
 	body, err := json.Marshal(wire.DeliveryBody{Envelope: compact})
 	require.NoError(t, err)
-	token := env.mintDelivery(t, body, "wh-sync-1")
+	token := env.mintDelivery(t, providerTestService, body, "wh-sync-1")
 
 	rec := env.postDelivery(t, token, "wh-sync-1", body)
 	require.Equal(t, http.StatusOK, rec.Code, "a sync delivery must be answered 200")
@@ -235,4 +248,82 @@ func TestProviderSyncDeliveryRepliesSealed(t *testing.T) {
 	var got providerRecord
 	require.NoError(t, json.Unmarshal(last.Body.Bytes(), &got))
 	require.Equal(t, payload, got.Payload)
+}
+
+// TestProviderMagiclinkDeliveryFilesInbox covers the contract: a verified
+// send-magiclink delivery carrying {url,email} is filed into the magiclink
+// stub's inbox for the email local part.
+// Parameters: t is the test harness.
+// Returns nothing; fails on any deviation.
+func TestProviderMagiclinkDeliveryFilesInbox(t *testing.T) {
+	env := newProviderTestEnv(t)
+	const email = "ml-provider-ok@mailinator.com"
+	const url = "https://app.example.com/verify?token=ml-provider"
+	payload, err := json.Marshal(magiclinkPayload{URL: url, Email: email})
+	require.NoError(t, err)
+	compact := env.sealRequest(t, providerServiceMagiclink, string(payload))
+	body, err := json.Marshal(wire.DeliveryBody{Envelope: compact, ResultTicket: "tk-provider-ml"})
+	require.NoError(t, err)
+	token := env.mintDelivery(t, providerServiceMagiclink, body, "wh-provider-ml")
+
+	rec := env.postDelivery(t, token, "wh-provider-ml", body)
+	require.Equal(t, http.StatusOK, rec.Code,
+		"a valid send-magiclink delivery must be answered 200")
+
+	inbox := env.getInbox(t, "ml-provider-ok")
+	require.Equal(t, http.StatusOK, inbox.Code)
+	var listing struct {
+		Msgs []struct {
+			ID string `json:"id"`
+		} `json:"msgs"`
+	}
+	require.NoError(t, json.Unmarshal(inbox.Body.Bytes(), &listing))
+	require.Len(t, listing.Msgs, 1, "the magic link must be filed in the email local part inbox")
+
+	linksReq := httptest.NewRequest(http.MethodGet,
+		"/magiclink/api/v2/domains/public/messages/"+listing.Msgs[0].ID+"/links", nil)
+	links := httptest.NewRecorder()
+	env.mux.ServeHTTP(links, linksReq)
+	var got struct {
+		Links []string `json:"links"`
+	}
+	require.NoError(t, json.Unmarshal(links.Body.Bytes(), &got))
+	require.Equal(t, []string{url}, got.Links)
+}
+
+// TestProviderMagiclinkBadPayloadAnswers400 covers the contract: a verified
+// send-magiclink delivery with a missing url or email answers 400 and files
+// nothing; invalid JSON is rejected the same way.
+// Parameters: t is the test harness.
+// Returns nothing; fails on any deviation.
+func TestProviderMagiclinkBadPayloadAnswers400(t *testing.T) {
+	cases := []struct {
+		name      string
+		localPart string
+		payload   string
+	}{
+		{"missing-url", "ml-bad-url", `{"email":"ml-bad-url@mailinator.com"}`},
+		{"missing-email", "ml-bad-email", `{"url":"https://app.example.com/verify?token=bad"}`},
+		{"invalid-json", "ml-bad-json", `not-json`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newProviderTestEnv(t)
+			compact := env.sealRequest(t, providerServiceMagiclink, tc.payload)
+			body, err := json.Marshal(wire.DeliveryBody{Envelope: compact, ResultTicket: "tk-provider-bad"})
+			require.NoError(t, err)
+			token := env.mintDelivery(t, providerServiceMagiclink, body, "wh-provider-bad-"+tc.name)
+
+			rec := env.postDelivery(t, token, "wh-provider-bad-"+tc.name, body)
+			require.Equal(t, http.StatusBadRequest, rec.Code,
+				"an unusable send-magiclink payload must be answered 400")
+
+			inbox := env.getInbox(t, tc.localPart)
+			var listing struct {
+				Msgs []json.RawMessage `json:"msgs"`
+			}
+			require.NoError(t, json.Unmarshal(inbox.Body.Bytes(), &listing))
+			require.Empty(t, listing.Msgs, "a rejected delivery must file nothing")
+		})
+	}
 }
