@@ -12,13 +12,13 @@ import (
 
 	"github.com/konsulin-care/konsulin-api/internal/app/config"
 	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
+	"github.com/konsulin-care/konsulin-api/internal/app/delivery/http/middlewares"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/dto/requests"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/exceptions"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/utils"
 
 	"github.com/goccy/go-json"
-	"github.com/supertokens/supertokens-golang/recipe/session"
 	"github.com/supertokens/supertokens-golang/recipe/session/sessmodels"
 	"go.uber.org/zap"
 )
@@ -27,6 +27,17 @@ type AuthController struct {
 	Log            *zap.Logger
 	AuthUsecase    contracts.AuthUsecase
 	InternalConfig *config.InternalConfig
+
+	// Sessions resolves request sessions. A nil value falls back to SuperTokens.
+	Sessions middlewares.SessionReader
+}
+
+// sessions returns the configured reader, falling back to SuperTokens when nil.
+func (ctrl *AuthController) sessions() middlewares.SessionReader {
+	if ctrl.Sessions != nil {
+		return ctrl.Sessions
+	}
+	return middlewares.DefaultSessionReader()
 }
 
 var (
@@ -439,8 +450,7 @@ func (ctrl *AuthController) SetActiveRole(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	sessRequired := true
-	sess, err := session.GetSession(r, w, &sessmodels.VerifySessionOptions{SessionRequired: &sessRequired})
+	sess, err := ctrl.sessions().Get(r, w, true)
 	if err != nil {
 		ctrl.Log.Error("AuthController.SetActiveRole session not found",
 			zap.String(constvars.LoggingRequestIDKey, requestID),

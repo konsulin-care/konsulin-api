@@ -142,6 +142,7 @@ func NewMiddlewares(
 		PlanDefinitionFinder:            planDefinitionFhirClient,
 		Enforcer:                        enforcer,
 		HTTPClient:                      newHTTPClient(),
+		Sessions:                        supertokensSessions{},
 	}
 }
 
@@ -158,6 +159,9 @@ type (
 		QuestionnaireResponseFhirClient contracts.QuestionnaireResponseFhirClient
 		PlanDefinitionFinder            contracts.PlanDefinitionFinder
 		Enforcer                        *casbin.SyncedEnforcer
+
+		// Sessions resolves request sessions. A nil value falls back to SuperTokens.
+		Sessions SessionReader
 
 		// HTTPClient is a client for sending HTTP requests and can be reused for all requests.
 		HTTPClient *http.Client
