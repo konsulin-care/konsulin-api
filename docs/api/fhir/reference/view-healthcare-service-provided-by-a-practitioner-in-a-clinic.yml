@@ -40,6 +40,11 @@ settings:
   maxRedirects: 5
 
 docs: |
-  Full practitioner detail: the PractitionerRole selected in the previous step
-  with organization, location, practitioner and service includes plus the
-  reverse-included Schedule. Terminal request of the reference chain.
+  Search example for the FHIR proxy: full practitioner detail for one
+  PractitionerRole with organization, location, practitioner and service
+  includes plus the reverse-included Schedule.
+
+  ### Inputs
+  - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.
+  - `{{sessionToken}}`: (required) SuperTokens session token sent as `Authorization: Bearer`.
+  - `{{practitionerRoleId}}`: (required) id of the PractitionerRole to view.
