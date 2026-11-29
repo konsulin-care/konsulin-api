@@ -40,40 +40,6 @@ http:
         ]
       }
 
-runtime:
-  scripts:
-    - type: before-request
-      code: |-
-        bru.setVar("activeRole", "Patient");
-        bru.setVar("now", new Date().toISOString());
-        await bru.sendRequest({
-          method: "POST",
-          url: bru.getProcessEnv("APP_BASE_URL") + "/api/v1/auth/active-role",
-          headers: {
-            "content-type": "application/json",
-            "Authorization": "Bearer " + bru.getVar("sessionToken")
-          },
-          data: JSON.stringify({ role: bru.getVar("activeRole") })
-        }, function(err, res) {
-          if (err) {
-            console.error("role switch failed: " + err.message);
-          } else if (res && res.headers) {
-            // the active-role response carries the regenerated access token;
-            // capture it so the following request sees the new active role
-            var newToken = res.headers["st-access-token"] || res.headers["front-token"];
-            if (newToken) { bru.setVar("sessionToken", newToken); }
-          }
-        });
-    - type: after-response
-      code: |-
-        const body = res.getBody();
-        bru.setVar("questionnaireResponseId", body.id);
-        bru.runner.setNextRequest("Patient: List Record Summary");
-  assertions:
-    - expression: res.status
-      operator: eq
-      value: "201"
-
 settings:
   encodeUrl: true
   timeout: 0
@@ -82,5 +48,12 @@ settings:
 
 docs: |
   Submits a completed QuestionnaireResponse for the seeded questionnaire
-  (author + subject = the session patient). Captures `questionnaireResponseId`.
-  Pre-request switches to Patient and stamps `now`.
+  (author + subject = the session patient). The created resource carries the
+  patient's own id in `author` and `subject`, which the Auth middleware
+  validates.
+
+  Inputs:
+  - `{{sessionToken}}` - SuperTokens access token for the authenticated patient
+  - `{{patientId}}` - FHIR Patient id of the session user
+  - `{{questionnaireId}}` - FHIR Questionnaire id to answer
+  - `{{now}}` - ISO-8601 UTC timestamp used for `authored`

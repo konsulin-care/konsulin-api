@@ -24,33 +24,6 @@ http:
       value: Appointment:slot
       type: query
 
-runtime:
-  scripts:
-    - type: before-request
-      code: |-
-        bru.setVar("activeRole", "Patient");
-        bru.setVar("nowIso", new Date().toISOString());
-        await bru.sendRequest({
-          method: "POST",
-          url: bru.getProcessEnv("APP_BASE_URL") + "/api/v1/auth/active-role",
-          headers: {
-            "content-type": "application/json",
-            "Authorization": "Bearer " + bru.getVar("sessionToken")
-          },
-          data: JSON.stringify({ role: bru.getVar("activeRole") })
-        }, function(err, res) {
-          if (err) {
-            console.error("role switch failed: " + err.message);
-          } else if (res && res.headers) {
-            // the active-role response carries the regenerated access token;
-            // capture it so the following request sees the new active role
-            var newToken = res.headers["st-access-token"] || res.headers["front-token"];
-            if (newToken) { bru.setVar("sessionToken", newToken); }
-          }
-        });
-    - type: after-response
-      code: 'bru.runner.setNextRequest("Patient: Check Practitioner Availability");'
-
 settings:
   encodeUrl: true
   timeout: 0
@@ -59,5 +32,9 @@ settings:
 
 docs: |
   Upcoming appointments for the patient from now onward (`slot.start=ge{now}`)
-  with participant and slot includes. Empty until the booking step runs.
-  Pre-request switches to Patient and stamps `nowIso`.
+  with participant and slot includes. Empty until a booking exists.
+
+  Inputs:
+  - `{{sessionToken}}` - SuperTokens access token for the authenticated patient
+  - `{{patientId}}` - FHIR Patient id of the session user
+  - `{{nowIso}}` - ISO-8601 UTC timestamp used as the lower bound for slot start
