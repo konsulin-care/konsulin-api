@@ -5,10 +5,13 @@ import (
 	"log"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 )
 
 func TestGetEnvStringUnsetLogsInformational(t *testing.T) {
+	silenceEnvWarningsForTest(t, false)
+
 	var buf bytes.Buffer
 	log.SetOutput(&buf)
 	defer log.SetOutput(os.Stderr)
@@ -23,6 +26,56 @@ func TestGetEnvStringUnsetLogsInformational(t *testing.T) {
 	}
 	if strings.Contains(out, "Error") {
 		t.Errorf("log contains Error: %q", out)
+	}
+}
+
+// silenceEnvWarningsForTest overrides the process-wide env warning gate for one
+// test and resets the once-per-key reporting state, restoring both at cleanup.
+func silenceEnvWarningsForTest(t *testing.T, silenced bool) {
+	t.Helper()
+	previous := envWarningsSilenced
+	envWarningsSilenced = func() bool { return silenced }
+	reportedEnvKeys = sync.Map{}
+	t.Cleanup(func() {
+		envWarningsSilenced = previous
+		reportedEnvKeys = sync.Map{}
+	})
+}
+
+func TestMissingEnvKeySilentWhenWarningsSilenced(t *testing.T) {
+	silenceEnvWarningsForTest(t, true)
+
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	defer log.SetOutput(os.Stderr)
+
+	if got := GetEnvString("TEST_SILENCED_MISSING_KEY", "dflt"); got != "dflt" {
+		t.Errorf("GetEnvString() = %q, want dflt", got)
+	}
+	if out := buf.String(); out != "" {
+		t.Errorf("expected no log output, got %q", out)
+	}
+}
+
+func TestMissingEnvKeyLoggedOncePerKey(t *testing.T) {
+	silenceEnvWarningsForTest(t, false)
+
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	defer log.SetOutput(os.Stderr)
+
+	for i := 0; i < 3; i++ {
+		GetEnvString("TEST_REPEATED_MISSING_KEY", "dflt")
+		GetEnvInt("TEST_REPEATED_MISSING_KEY", 0)
+	}
+	GetEnvString("TEST_OTHER_MISSING_KEY", "dflt")
+
+	out := buf.String()
+	if got := strings.Count(out, "TEST_REPEATED_MISSING_KEY"); got != 1 {
+		t.Errorf("repeated key logged %d times, want 1: %q", got, out)
+	}
+	if !strings.Contains(out, "TEST_OTHER_MISSING_KEY") {
+		t.Errorf("other key was not logged: %q", out)
 	}
 }
 

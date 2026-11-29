@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -19,10 +20,7 @@ var (
 )
 
 func init() {
-	err := godotenv.Load()
-	if err != nil {
-		log.Printf("Error loading .env file: %v\n", err)
-	}
+	reportDotEnvError(godotenv.Load())
 
 	env := os.Getenv("APP_ENV")
 	if env == "" {
@@ -39,6 +37,19 @@ func init() {
 	if loadErr != nil {
 		log.Fatal(loadErr.Error())
 	}
+}
+
+// reportDotEnvError logs a failure to load the optional .env file, staying
+// silent when the file is simply absent so missing local .env files do not
+// produce startup noise.
+//
+// Parameters:
+//   - err: the error returned by godotenv.Load.
+func reportDotEnvError(err error) {
+	if err == nil || errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	log.Printf("Error loading .env file: %v\n", err)
 }
 
 func loadInternalConfigWithEnv() (*InternalConfig, error) {

@@ -4,16 +4,33 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"sync"
+	"testing"
 
 	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
 )
 
+// envWarningsSilenced reports whether missing-env-key warnings should be
+// skipped. It defaults to testing.Testing so test binaries stay quiet and can
+// be replaced by tests that exercise the logging behavior.
+var envWarningsSilenced = testing.Testing
+
+// reportedEnvKeys tracks env keys whose missing-value warning was already
+// logged, so each key is reported at most once per process.
+var reportedEnvKeys sync.Map
+
 // lookupEnvWithDefault reads an env var and returns whether the key existed.
 // Returns the raw value (or empty if missing) and true if the key was present.
+// A missing key is logged at most once per process unless warnings are
+// silenced (for example inside a test binary).
 func lookupEnvWithDefault(key string) (string, bool) {
 	value, exists := os.LookupEnv(key)
 	if !exists {
-		log.Printf(constvars.ErrEnvKeyNotExist, key)
+		if !envWarningsSilenced() {
+			if _, loaded := reportedEnvKeys.LoadOrStore(key, struct{}{}); !loaded {
+				log.Printf(constvars.ErrEnvKeyNotExist, key)
+			}
+		}
 		return "", false
 	}
 	if value == "" {
