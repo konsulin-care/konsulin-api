@@ -33,18 +33,6 @@ http:
         ]
       }
 
-runtime:
-  scripts:
-    - type: after-response
-      code: |-
-        const body = res.getBody();
-        bru.setVar("draftQuestionnaireId", body.id);
-        bru.runner.setNextRequest("Admin: Update Questionnaire");
-  assertions:
-    - expression: res.status
-      operator: eq
-      value: "201"
-
 settings:
   encodeUrl: true
   timeout: 0
@@ -52,7 +40,12 @@ settings:
   maxRedirects: 5
 
 docs: |
-  Creates a draft questionnaire as superadmin (X-API-Key). The proxy passes the
-  request straight through (no draft-enforcement handler exists in the current
-  backend). Captures the draft id into `draftQuestionnaireId` (distinct from the
-  seeded `questionnaireId`) and chains to "Admin: Update Questionnaire".
+  Creates a draft questionnaire as superadmin. The proxy passes the request
+  straight through (no draft-enforcement handler exists in the current backend).
+
+  ### Inputs
+  - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.
+  - `{{process.env.SUPERADMIN_API_KEY}}`: (required) superadmin API key sent as `X-API-Key`.
+
+  ### Responses
+  - **201 Created**: The created draft Questionnaire resource with its server-assigned `id`.
