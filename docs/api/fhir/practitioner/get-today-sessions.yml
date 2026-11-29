@@ -30,37 +30,6 @@ http:
       value: Appointment:slot
       type: query
 
-runtime:
-  scripts:
-    - type: before-request
-      code: |-
-        bru.setVar("activeRole", "Practitioner");
-        var dayStart = new Date();
-        dayStart.setUTCHours(0, 0, 0, 0);
-        var dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
-        bru.setVar("todayStart", dayStart.toISOString());
-        bru.setVar("todayEnd", dayEnd.toISOString());
-        await bru.sendRequest({
-          method: "POST",
-          url: bru.getProcessEnv("APP_BASE_URL") + "/api/v1/auth/active-role",
-          headers: {
-            "content-type": "application/json",
-            "Authorization": "Bearer " + bru.getVar("sessionToken")
-          },
-          data: JSON.stringify({ role: bru.getVar("activeRole") })
-        }, function(err, res) {
-          if (err) {
-            console.error("role switch failed: " + err.message);
-          } else if (res && res.headers) {
-            // the active-role response carries the regenerated access token;
-            // capture it so the following request sees the new active role
-            var newToken = res.headers["st-access-token"] || res.headers["front-token"];
-            if (newToken) { bru.setVar("sessionToken", newToken); }
-          }
-        });
-    - type: after-response
-      code: 'bru.runner.setNextRequest("Practitioner: Update Availability");'
-
 settings:
   encodeUrl: true
   timeout: 0
@@ -69,5 +38,11 @@ settings:
 
 docs: |
   Today's sessions for the home dashboard, bounded by the UTC day range and
-  trimmed with `_elements`. Pre-request switches to Practitioner and stamps the
-  UTC day bounds.
+  trimmed with `_elements`.
+
+  ### Inputs
+  - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.
+  - `{{sessionToken}}`: (required) SuperTokens session token sent as `Authorization: Bearer`, carrying the Practitioner active role.
+  - `{{practitionerId}}`: (required) id of the Practitioner whose sessions are listed.
+  - `{{todayStart}}`: (required) start of the UTC day as an ISO-8601 instant.
+  - `{{todayEnd}}`: (required) end of the UTC day as an ISO-8601 instant.
