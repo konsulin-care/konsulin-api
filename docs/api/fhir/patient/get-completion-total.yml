@@ -25,8 +25,8 @@ settings:
   maxRedirects: 5
 
 docs: |
-  Aggregate completion count for a questionnaire (`_summary=count`) — public
-  social-proof data (the scoped-read rule exempts `_summary=count` queries).
+  Returns the aggregate completion count for a questionnaire
+  (`_summary=count`), public social-proof data.
 
   ### Inputs
   - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.

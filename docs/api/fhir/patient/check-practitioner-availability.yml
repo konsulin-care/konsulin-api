@@ -31,13 +31,10 @@ settings:
   maxRedirects: 5
 
 docs: |
-  Lists the practitioner's slots for a day (with schedule include). The
-  availability model is dynamic: the backend stores no free slots — clients
-  compute free time as `PractitionerRole.availableTime` minus slots with status
+  Lists the practitioner's slots for a day (with schedule include). Free time
+  is computed as `PractitionerRole.availableTime` minus slots with status
   `busy`, `busy-tentative` or `busy-unavailable`, sized by the
-  HealthcareService `appointment-duration` extension. On a clean backend this
-  query returns an empty bundle, which means every window inside
-  `availableTime` is free.
+  HealthcareService `appointment-duration` extension.
 
   ### Inputs
   - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.

@@ -80,13 +80,9 @@ settings:
   maxRedirects: 5
 
 docs: |
-  Proposes an appointment atomically for the payment-driven lifecycle: a
-  transaction bundle creates the Slot as `status=free` (sized by the
-  HealthcareService duration extension) plus the Appointment (`status=proposed`)
-  referencing it via `urn:uuid`, mirroring the BFF's relay booking bundle. The
-  acceptance flow (`POST /api/v1/pay/appointment`, which reserves the slot to
-  `busy-tentative` and moves the appointment to `pending`) goes through the
-  closed-source federation gateway and is covered by the Go unit tests.
+  Proposes an appointment atomically: a transaction bundle creates the Slot as
+  `status=free` (sized by the HealthcareService duration extension) plus the
+  Appointment (`status=proposed`) referencing it via `urn:uuid`.
 
   ### Inputs
   - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.

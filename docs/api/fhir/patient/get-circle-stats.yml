@@ -31,8 +31,8 @@ settings:
   maxRedirects: 5
 
 docs: |
-  Circle stats: referral Communications sent by the patient (scoped to own
-  sender, so the response keeps full fields).
+  Lists referral Communications sent by the patient, scoped to own sender,
+  returning only the `recipient` element.
 
   ### Inputs
   - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.
