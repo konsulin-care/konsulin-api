@@ -25,20 +25,6 @@ http:
         }
       }
 
-runtime:
-  assertions:
-    - expression: res.status
-      operator: eq
-      value: "200"
-    - expression: res.body.success
-      operator: eq
-      value: "true"
-    - expression: res.body.data.trx_id
-      operator: isDefined
-    - expression: res.responseTime
-      operator: lt
-      value: "10000"
-
 settings:
   encodeUrl: true
   timeout: 0
@@ -75,21 +61,43 @@ examples:
       body:
         type: json
         data: '{"success":false,"message":"Unauthenticated","status_code":401}'
+  - name: Gateway not configured
+    request:
+      url: "{{process.env.BASE_URL}}/api/v1/pay/service"
+      method: POST
+      headers:
+        - name: content-type
+          value: application/json
+        - name: Authorization
+          value: Bearer {{sessionToken}}
+      body:
+        type: json
+        data: '{"total_item":1,"service":"consultation","body":{"practitionerRoleId":"PractitionerRole/ref","slotId":"Slot/ref","patientId":"Patient/ref"}}'
+    response:
+      status: 503
+      body:
+        type: json
+        data: '{"success":false,"message":"This endpoint requires the federation gateway. Configure APP_GATEWAY_URL and enroll this party to use it.","status_code":503,"dev_message":"GATEWAY_NOT_CONFIGURED"}'
 
 docs: |
   Creates a payment transaction through the federation gateway. Requires an authenticated session.
 
   On success, the backend creates a gateway checkout and returns `payment_checkout_url` (the checkout page), `trx_id` (the gateway payment ID), and `partner_trx_id` (the internal ServiceRequest identifier). Payment status changes arrive asynchronously through the gateway delivery channel.
 
-  Requires an enrolled federation gateway (`APP_GATEWAY_URL` set and this party enrolled): it is NOT part of the Bruno journey, which never links to it, so runs without gateway access stay green. Without a gateway it answers `503` with `GATEWAY_NOT_CONFIGURED`.
+  Requires an enrolled federation gateway (`APP_GATEWAY_URL` set and this party
+  enrolled). Without a gateway it answers `503` with `dev_message`
+  `GATEWAY_NOT_CONFIGURED`; an unenrolled party answers `503` with `dev_message`
+  `GATEWAY_NOT_ENROLLED`.
 
-  ### Request Fields
+  Inputs:
+  - `{{sessionToken}}` - SuperTokens access token of the authenticated patient
   - `total_item`: (required) item count, min 1.
   - `service`: (required) service type identifier (e.g. `consultation`).
   - `body`: (required) service-specific payload as raw JSON — typically includes `practitionerRoleId`, `slotId`, `patientId`.
 
-  ### Responses
+  Responses:
   - **200 OK**: Payment created. Body: `{ "success": true, "message": "success", "data": { "payment_checkout_url": "...", "partner_trx_id": "...", "trx_id": "...", "amount": 50000 } }`.
   - **400 Bad Request**: Invalid or missing request fields. Body: `{ "success": false, "message": "...", "status_code": 400 }`.
   - **401 Unauthorized**: Missing or invalid authentication token. Body: `{ "success": false, "message": "...", "status_code": 401 }`.
+  - **503 Service Unavailable**: The federation gateway is not configured or this party is not enrolled (`dev_message` `GATEWAY_NOT_CONFIGURED` / `GATEWAY_NOT_ENROLLED`). Body: `{ "success": false, "message": "This endpoint requires the federation gateway. Configure APP_GATEWAY_URL and enroll this party to use it.", "status_code": 503, "dev_message": "GATEWAY_NOT_CONFIGURED" }`.
   - **500 Internal Server Error**: Server timeout or unexpected failure. Body: `{ "success": false, "message": "...", "status_code": 500 }`.

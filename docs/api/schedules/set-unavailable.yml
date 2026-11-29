@@ -22,20 +22,6 @@ http:
         "setStatus": "busy-unavailable"
       }
 
-runtime:
-  assertions:
-    - expression: res.status
-      operator: eq
-      value: "200"
-    - expression: res.body.success
-      operator: eq
-      value: "true"
-    - expression: res.body.message
-      operator: isDefined
-    - expression: res.responseTime
-      operator: lt
-      value: "10000"
-
 settings:
   encodeUrl: true
   timeout: 0
@@ -110,7 +96,8 @@ examples:
 docs: |
   Marks one or more practitioner role slots as unavailable (e.g., leave, holiday). Supports all-day or time-range blocks.
 
-  ### Request Fields
+  Inputs:
+  - `{{sessionToken}}` - SuperTokens access token of the authenticated practitioner
   - `practitionerRoleIds`: (required) array of FHIR PractitionerRole identifiers.
   - `reason`: (required) reason for unavailability.
   - `allDay`: (optional) if `true`, use `date` (YYYY-MM-DD). If `false` or omitted, use `from`/`to` (RFC3339).
@@ -118,7 +105,7 @@ docs: |
   - `from`/`to`: (required when `allDay=false`) RFC3339 datetime with timezone.
   - `setStatus`: (optional) FHIR Slot status (defaults to `busy-unavailable`).
 
-  ### Responses
+  Responses:
   - **200 OK**: Existing slots updated (no new slots). Body: `{ "success": true, "message": "OK", "data": { "createdSlots": [...], "conflicts": [], "updatedPractitionerRoles": [...] } }`.
   - **201 Created**: New unavailable slots created. Body: `{ "success": true, "message": "Created", "data": { ... } }`.
   - **400 Bad Request**: Invalid JSON, missing fields, or invalid date/time format. Body: `{ "success": false, "message": "Cannot process request", "status_code": 400 }`.

@@ -78,15 +78,16 @@ examples:
         data: '{"success":false,"message":"organizationId is required","status_code":400}'
 
 docs: |
-  Registers an existing user as a practitioner within the specified organization. Creates the FHIR PractitionerRole and generates a slot schedule.
+  Registers an existing user as a practitioner within the specified organization.
+  Creates the FHIR PractitionerRole and generates a slot schedule.
 
-  ### Path Parameters
-  - `organizationId`: (required) FHIR Organization identifier.
+  Inputs:
+  - `{{sessionToken}}` - SuperTokens access token of the acting clinic admin
+  - `organizationId` - (path, required) FHIR Organization identifier
+  - `email` - (body, required) email of the user to register as a practitioner;
+    must be a valid email format
 
-  ### Request Fields
-  - `email`: (required) email of the user to register as a practitioner. Must be a valid email format.
-
-  ### Responses
+  Responses:
   - **201 Created**: Practitioner role registered. Body: `{ "success": true, "message": "Created", "data": { "practitionerId": "...", "practitionerRoleId": "...", "scheduleId": "..." } }`.
   - **400 Bad Request**: Missing or invalid email, or missing `organizationId`. Body: `{ "success": false, "message": "...", "status_code": 400 }`.
   - **500 Internal Server Error**: Registration or FHIR resource creation failure. Body: `{ "success": false, "message": "...", "status_code": 500 }`.

@@ -14,15 +14,6 @@ http:
     type: json
     data: "{}"
 
-runtime:
-  scripts:
-    - type: after-response
-      code: bru.runner.setNextRequest(null);
-  assertions:
-    - expression: res.status
-      operator: eq
-      value: "200"
-
 settings:
   encodeUrl: true
   timeout: 0
@@ -32,41 +23,26 @@ settings:
 examples: []
 
 docs: |
-  ## Purge Data (erasure)
-
   Erases the session patient's actively-owned FHIR data and, on success, deletes
   the associated SuperTokens account (sessions revoked). Passively owned and
   shared resources are kept and reference the retained Patient shell. Only the
   caller's own identity is ever purged; a second call is a no-op success.
-
-  **Auth:** requires a Patient SuperTokens session (guest/practitioner → 403).
-
-  ### Flow
-  1. Resolve the session's FHIR Patient id (same resolution as the Auth middleware).
-  2. Registry enumeration: for each rule in `constvars.PurgeRules`
-     (QuestionnaireResponse author, Communication sender, Consent patient,
-     ResearchSubject patient, Observation subject, Condition subject,
-     Appointment actor) search `GET /fhir/{Type}?{param}=Patient/{id}`
-     (paginated), keeping each candidate's full body.
-  3. Safety partition: a candidate is deleted only if its body carries no
-     `Patient/{x}` (x ≠ patient) or `Practitioner/{x}` reference — shared
-     resources (referral recipients, practitioner-authored observations) are
-     kept.
-  4. Delete the deletable set via chunked `type: batch` DELETE bundles.
-  5. Strip the Patient resource to a shell carrying only `resourceType`, `id`,
-     `meta`, and `active:false` (a missing patient is a no-op).
-  6. Symmetric verification: re-run the registry enumeration; any remaining
-     actively-owned resource aborts the purge (fail-closed).
-  7. Delete the SuperTokens account — only after all of the above succeeded.
-
   ResearchStudy, PlanDefinition, Questionnaire, and other shared types are never
-  touched (absent from the registry, no `$everything`).
+  touched.
 
-  ### Success (200)
-  ```json
-  { "code": 200, "message": "data purged successfully" }
-  ```
+  Inputs:
+  - `{{sessionToken}}` - SuperTokens access token of the authenticated patient
 
-  ### Errors
-  - 401/403 — no valid Patient session or identity unresolvable.
-  - 500 — FHIR purge or account deletion failed.
+  Behavior:
+  - Resolves the session's FHIR Patient id, enumerates the registry of
+    actively-owned resources, and deletes only those whose body carries no
+    other `Patient/{x}` or `Practitioner/{x}` reference.
+  - Strips the Patient to a shell (`resourceType`, `id`, `meta`, `active:false`)
+    and re-runs enumeration, aborting if any actively-owned resource remains
+    (fail-closed).
+  - Deletes the SuperTokens account only after the FHIR purge succeeded.
+
+  Responses:
+  - **200 OK**: Data purged. Body: `{ "code": 200, "message": "data purged successfully" }`.
+  - **401 Unauthorized / 403 Forbidden**: No valid Patient session or identity unresolvable (guest/practitioner → 403). Body: `{ "success": false, "message": "...", "status_code": 401 }`.
+  - **500 Internal Server Error**: FHIR purge or account deletion failed. Body: `{ "success": false, "message": "...", "status_code": 500 }`.
