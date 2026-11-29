@@ -50,6 +50,10 @@ run = 'actionlint $(git ls-files ".github/workflows/*.yml" ".github/workflows/*.
 description = "Validate .golangci.yml"
 run = 'golangci-lint config verify'
 
+[tasks."docs:openapi"]
+description = "Generate OpenAPI 3 from docs/api (OpenCollection)"
+run = 'go run ./cmd/openapi -docs docs/api -out tmp/openapi.json'
+
 [tasks.test]
 description = "go test -race on all packages"
 run = 'go test -race ./...'
