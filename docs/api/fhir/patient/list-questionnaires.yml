@@ -28,8 +28,8 @@ settings:
   maxRedirects: 5
 
 docs: |
-  Returns the curated assessment catalog: `context=regular&status=active`
-  (also `context=popular` for the featured shelf).
+  Returns the curated active assessment catalog filtered by
+  `context=regular`, with slimmed `_elements`.
 
   ### Inputs
   - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.

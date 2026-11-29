@@ -39,9 +39,12 @@ settings:
   maxRedirects: 5
 
 docs: |
-  Fetches active studies plus the patient's consent status in one batch bundle:
-  `GET ResearchStudy...` + `GET ResearchSubject?patient=Patient/{id}`. After
-  consent, the ResearchSubject entry shows `status=on-study`.
+  Fetches active studies plus the patient's research consent status in one
+  FHIR batch bundle, as two internal entries:
+  - `ResearchStudy?status=active&date=ge2026-01-01&_include=ResearchStudy:protocol`
+  - `ResearchSubject?patient=Patient/{patientId}&_elements=study,status&_count=100`
+
+  A consented study reports its ResearchSubject entry with `status=on-study`.
 
   ### Inputs
   - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.
