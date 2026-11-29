@@ -73,65 +73,6 @@ http:
         ]
       }
 
-runtime:
-  scripts:
-    - type: before-request
-      code: |-
-        bru.setVar("activeRole", "Patient");
-        // Book a window inside the seeded availableTime (Mon-Fri 09:00-17:00 WIB):
-        // next Friday 10:00 WIB (03:00 UTC), duration 30 minutes.
-        // The naive ((8 - d.getDay() + 7) % 7) delta is 0 on Mondays, which books
-        // today 03:00 UTC -> a past slot that the payment precondition rejects with
-        // 400 "Slot start time must be in the future." Always target the next Friday
-        // (|| 7 so a Friday run skips to next week) and never book at/before now.
-        var d = new Date();
-        var daysUntilFriday = ((5 - d.getDay() + 7) % 7) || 7;
-        var friday = new Date(d.getTime() + daysUntilFriday * 24 * 60 * 60 * 1000);
-        friday.setUTCHours(3, 0, 0, 0); // 10:00 WIB
-        if (friday.getTime() <= Date.now()) {
-          friday.setDate(friday.getDate() + 7);
-        }
-        bru.setVar("slotStart", friday.toISOString());
-        bru.setVar("slotEnd", new Date(friday.getTime() + 30 * 60 * 1000).toISOString());
-        await bru.sendRequest({
-          method: "POST",
-          url: bru.getProcessEnv("APP_BASE_URL") + "/api/v1/auth/active-role",
-          headers: {
-            "content-type": "application/json",
-            "Authorization": "Bearer " + bru.getVar("sessionToken")
-          },
-          data: JSON.stringify({ role: bru.getVar("activeRole") })
-        }, function(err, res) {
-          if (err) {
-            console.error("role switch failed: " + err.message);
-          } else if (res && res.headers) {
-            // the active-role response carries the regenerated access token;
-            // capture it so the following request sees the new active role
-            var newToken = res.headers["st-access-token"] || res.headers["front-token"];
-            if (newToken) { bru.setVar("sessionToken", newToken); }
-          }
-        });
-    - type: after-response
-      code: |-
-        const body = res.getBody();
-        if (body.entry) {
-          // Blaze transaction responses carry created ids in response.location
-          // (e.g. .../fhir/Slot/<id>/_history/<v>), not in entry.resource.
-          for (const e of body.entry) {
-            const loc = (e.response && e.response.location) || "";
-            const parts = loc.split("/");
-            const type = parts[parts.length - 4];
-            const id = parts[parts.length - 3];
-            if (type === "Slot") { bru.setVar("slotId", id); }
-            if (type === "Appointment") { bru.setVar("appointmentId", id); }
-          }
-        }
-        bru.runner.setNextRequest("Patient: Write Referral");
-  assertions:
-    - expression: res.status
-      operator: eq
-      value: "200"
-
 settings:
   encodeUrl: true
   timeout: 0
@@ -145,10 +86,14 @@ docs: |
   referencing it via `urn:uuid`, mirroring the BFF's relay booking bundle. The
   acceptance flow (`POST /api/v1/pay/appointment`, which reserves the slot to
   `busy-tentative` and moves the appointment to `pending`) goes through the
-  closed-source federation gateway, so it is not chained here: it runs only as
-  the manual gateway sub-chain, and those transitions are covered by the Go
-  unit tests. The slot time is computed in the pre-request script inside the
-  seeded `availableTime` window. Captures `slotId` and `appointmentId` from the
-  transaction response (the chained cleanup uses them) and hands off to
-  "Patient: Write Referral", continuing the patient journey. Pre-request
-  switches to Patient.
+  closed-source federation gateway and is covered by the Go unit tests.
+
+  ### Inputs
+  - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.
+  - `{{sessionToken}}`: (required) SuperTokens session token sent as `Authorization: Bearer`.
+  - `{{scheduleId}}`: (required) id of the Schedule the Slot belongs to.
+  - `{{slotStart}}`: (required) Slot/Appointment start as an ISO-8601 instant.
+  - `{{slotEnd}}`: (required) Slot/Appointment end as an ISO-8601 instant.
+  - `{{patientId}}`: (required) id of the Patient participant.
+  - `{{practitionerId}}`: (required) id of the Practitioner participant.
+  - `{{practitionerRoleId}}`: (required) id of the PractitionerRole participant.
