@@ -1,7 +1,7 @@
 # Git Hooks Philosophy
 # ====================
 # pre-commit  → fast quality feedback (~10s target). No tests, no API calls.
-# pre-push    → comprehensive local verification. Tests, Bruno API, vuln scan.
+# pre-push    → comprehensive local verification. Tests (unit and API scenarios), vuln scan.
 # CI          → authoritative enforcement. Cannot be bypassed with --no-verify.
 #
 # Hook name prefixes:
@@ -55,7 +55,7 @@ pre-commit:
       run: mise run lint:config && mise run lint:go --full
 
 pre-push:
-  # Ordered: the cheap gates run before the slow test and API suites.
+  # Ordered: the cheap gates run before the slow test suite.
   piped: true
   commands:
     # golangci-lint over the whole branch diff vs the base. Replicates CI's
@@ -74,14 +74,6 @@ pre-push:
       priority: 3
       run: mise run test
 
-    # Bruno API collection tests REQUIRED — fail if the API server is down or
-    # any journey assertion fails. Includes ownership-violation/RBAC tests.
-    # Runs without the chained teardown (--skip-cleanup); scripts/bru-run.sh
-    # sweeps the seeds afterwards.
-    "[functional] bru run (required)":
-      priority: 4
-      run: mise run test:api
-
     "[security] govulncheck":
-      priority: 5
+      priority: 4
       run: mise run vuln
