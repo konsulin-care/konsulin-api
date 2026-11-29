@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"sync"
 
 	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
@@ -40,22 +41,25 @@ func (c *organizationFhirClient) FindAll(ctx context.Context, nameFilter, fetchT
 		zap.String(constvars.LoggingRequestIDKey, requestID),
 	)
 
-	url := c.BaseUrl
-
+	requestUrl := c.BaseUrl
+	params := url.Values{}
 	if nameFilter != "" {
-		url += fmt.Sprintf("?name:contains=%s", nameFilter)
+		params.Set("name:contains", nameFilter)
 	}
-
 	if fetchType == constvars.FhirFetchResourceTypePaged {
-		url += fmt.Sprintf("&?page=%d&?_count=%d", page, pageSize)
+		params.Set("page", fmt.Sprintf("%d", page))
+		params.Set("_count", fmt.Sprintf("%d", pageSize))
+	}
+	if encoded := params.Encode(); encoded != "" {
+		requestUrl += "?" + encoded
 	}
 
 	c.Log.Info("organizationFhirClient.FindAll built URL",
 		zap.String(constvars.LoggingRequestIDKey, requestID),
-		zap.String(constvars.LoggingFhirUrlKey, url),
+		zap.String(constvars.LoggingFhirUrlKey, requestUrl),
 	)
 
-	respBody, err := c.Client.Do(ctx, constvars.MethodGet, url, nil)
+	respBody, err := c.Client.Do(ctx, constvars.MethodGet, requestUrl, nil)
 	if err != nil {
 		c.Log.Error("organizationFhirClient.FindAll FHIR error",
 			zap.String(constvars.LoggingRequestIDKey, requestID),
