@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -104,7 +105,12 @@ type App struct {
 	Webhooks *testkit.WebhookClient
 	// Gateway is the mutable gateway status RequireGateway routes consult.
 	Gateway *testkit.GatewayStatus
-	// Sender is the fake magic-link sender.
+	// Sender is the process-wide fake magic-link sender shared by every App.
+	// Because the production auth controller and the SuperTokens SDK are
+	// process-wide singletons (sync.Once), they bind a single sender for the
+	// whole binary; sharing it keeps capture independent of App boot order.
+	// Serial tests must call Reset() before asserting on captured inputs, and
+	// parallel tests must not assert exact counts.
 	Sender *testkit.MagicLinkSender
 }
 
@@ -136,7 +142,7 @@ func NewApp(t *testing.T, opts ...Option) *App {
 		PatientFhirClient:      &fakePatientClient{byUID: o.patientIDs},
 		PractitionerFhirClient: &fakePractitionerClient{byUID: o.practitionerIDs},
 	}
-	sender := testkit.NewMagicLinkSender()
+	sender := sharedSender()
 	// The fake core keeps the real auth usecase in-process: no SuperTokens
 	// core is contacted and the sender receives every magic link.
 	ensureTestSuperTokens(sender)
@@ -158,6 +164,23 @@ func NewApp(t *testing.T, opts ...Option) *App {
 		Gateway:     gatewayStatus,
 		Sender:      sender,
 	}
+}
+
+var (
+	sharedSenderOnce sync.Once
+	sharedSenderInst *testkit.MagicLinkSender
+)
+
+// sharedSender returns the one process-wide capturing magic-link sender. The
+// production auth controller and the SuperTokens SDK are initialised exactly
+// once per process, so every App must observe the same sender regardless of
+// boot order.
+// Returns: the shared fake sender.
+func sharedSender() *testkit.MagicLinkSender {
+	sharedSenderOnce.Do(func() {
+		sharedSenderInst = testkit.NewMagicLinkSender()
+	})
+	return sharedSenderInst
 }
 
 // mutableGatewayStatus wraps the configured gateway status in the mutable

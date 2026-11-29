@@ -37,6 +37,7 @@ func TestWiredCore(t *testing.T) {
 		assert.NotEqual(t, http.StatusNotFound, status, "%s %s must be served by a real controller", tt.method, tt.path)
 	}
 
+	app.Sender.Reset()
 	status, _, body := app.As(constvars.KonsulinRoleGuest).
 		WithHeader(middlewares.HeaderAPIKey, app.Config.App.SuperadminAPIKey).
 		Do(http.MethodPost, "/api/v1/auth/magiclink", []byte(`{"email":"patient@example.com"}`))
@@ -45,5 +46,27 @@ func TestWiredCore(t *testing.T) {
 	inputs := app.Sender.Inputs()
 	require.Len(t, inputs, 1)
 	assert.Equal(t, "patient@example.com", inputs[0].Email)
+	assert.NotEmpty(t, inputs[0].URL)
+}
+
+// TestMagicLinkSenderSharedAcrossApps asserts that a magic link sent through an
+// App booted after another App is captured by that second App's Sender, so the
+// process-wide auth singletons cannot bind capture to the first App.
+func TestMagicLinkSenderSharedAcrossApps(t *testing.T) {
+	// Serial on purpose: it asserts on the process-wide capturing sender.
+	first := harness.NewApp(t)
+	second := harness.NewApp(t)
+
+	require.Same(t, first.Sender, second.Sender, "all Apps must share one sender")
+	second.Sender.Reset()
+
+	status, _, body := second.As(constvars.KonsulinRoleGuest).
+		WithHeader(middlewares.HeaderAPIKey, second.Config.App.SuperadminAPIKey).
+		Do(http.MethodPost, "/api/v1/auth/magiclink", []byte(`{"email":"second@example.com"}`))
+	require.Equal(t, http.StatusOK, status, "body: %v", body)
+
+	inputs := second.Sender.Inputs()
+	require.Len(t, inputs, 1, "the second App's Sender must capture the magic link")
+	assert.Equal(t, "second@example.com", inputs[0].Email)
 	assert.NotEmpty(t, inputs[0].URL)
 }
