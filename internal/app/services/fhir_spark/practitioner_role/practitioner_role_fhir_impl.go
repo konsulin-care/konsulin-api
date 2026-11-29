@@ -57,7 +57,7 @@ func (c *practitionerRoleFhirClient) DeletePractitionerRoleByID(ctx context.Cont
 }
 
 func (c *practitionerRoleFhirClient) FindPractitionerRoleByOrganizationID(ctx context.Context, organizationID string) ([]fhir_dto.PractitionerRole, error) {
-	return c.searchBySuffix(ctx, fmt.Sprintf("/?organization=Organization/%s", organizationID))
+	return c.searchBySuffix(ctx, fmt.Sprintf("?organization=Organization/%s", organizationID))
 }
 
 func (c *practitionerRoleFhirClient) FindPractitionerRoleByCustomRequest(ctx context.Context, request *requests.FindAllCliniciansByClinicID) ([]fhir_dto.PractitionerRole, error) {

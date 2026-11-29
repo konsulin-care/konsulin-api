@@ -300,6 +300,21 @@ func TestPractitionerRole_FindPractitionerRoleByOrganizationID_NotFound(t *testi
 	require.Error(t, err)
 }
 
+func TestPractitionerRole_FindPractitionerRoleByOrganizationID_UsesSearchQuery(t *testing.T) {
+	var gotURI string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotURI = r.URL.RequestURI()
+		w.Header().Set("Content-Type", "application/fhir+json")
+		json.NewEncoder(w).Encode(fhir_dto.FHIRBundle{ResourceType: "Bundle", Type: "searchset"})
+	}))
+	defer server.Close()
+
+	client := newTestClient(server.URL, zap.NewNop())
+	_, err := client.FindPractitionerRoleByOrganizationID(context.Background(), "org-111")
+	require.NoError(t, err)
+	assert.Equal(t, "/PractitionerRole?organization=Organization/org-111", gotURI)
+}
+
 func TestPractitionerRole_FindPractitionerRoleByPractitionerIDAndOrganizationID_Success(t *testing.T) {
 	server := sharedFHIRServer()
 	defer server.Close()

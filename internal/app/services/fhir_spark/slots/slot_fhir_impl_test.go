@@ -30,8 +30,6 @@ func sharedSlotServer() *httptest.Server {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/":
 			handleTransactionBundle(w, r)
-		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/schedule=Schedule/"):
-			handleSlotBySchedule(w, r)
 		case strings.Count(r.URL.Path, "/") == 2 && r.URL.Path != "/Slot":
 			handleSlotByID(w, r)
 		case r.Method == http.MethodPost && r.URL.Path == "/Slot":
@@ -75,24 +73,6 @@ func handleTransactionBundle(w http.ResponseWriter, r *http.Request) {
 		ID:           "txn-resp-1",
 		Type:         "transaction-response",
 	})
-}
-
-// handleSlotBySchedule handles GET /Slot/schedule=Schedule/{id} (Blaze path-based search).
-func handleSlotBySchedule(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimPrefix(r.URL.Path, "/Slot/schedule=Schedule/")
-	if id == "sched-111" {
-		json.NewEncoder(w).Encode(fhir_dto.FHIRBundle{
-			ResourceType: "Bundle",
-			Type:         "searchset",
-			Total:        2,
-			Entry: []fhir_dto.Entry{
-				{Resource: mustMarshalSlot(fhir_dto.Slot{ResourceType: "Slot", ID: "slot-sched-1"})},
-				{Resource: mustMarshalSlot(fhir_dto.Slot{ResourceType: "Slot", ID: "slot-sched-2"})},
-			},
-		})
-		return
-	}
-	writeOpOutcome(w, http.StatusNotFound, "no slots found for schedule")
 }
 
 // handleSlotByID handles GET and PUT on /Slot/{id}.
@@ -141,6 +121,16 @@ func handleSlotSearch(w http.ResponseWriter, r *http.Request) {
 	start := r.URL.Query().Get("start")
 
 	switch {
+	case schedule == "Schedule/sched-111" && start == "" && status == "":
+		json.NewEncoder(w).Encode(fhir_dto.FHIRBundle{
+			ResourceType: "Bundle",
+			Type:         "searchset",
+			Total:        2,
+			Entry: []fhir_dto.Entry{
+				{Resource: mustMarshalSlot(fhir_dto.Slot{ResourceType: "Slot", ID: "slot-sched-1"})},
+				{Resource: mustMarshalSlot(fhir_dto.Slot{ResourceType: "Slot", ID: "slot-sched-2"})},
+			},
+		})
 	case schedule != "" && start != "" && status != "":
 		handleSlotSearchByScheduleWithQuery(w, r, schedule, status, start)
 	case schedule != "" && start != "" && status == "":
@@ -243,6 +233,40 @@ func TestSlot_FindSlotByScheduleID_Success(t *testing.T) {
 	assert.Len(t, slots, 2)
 	assert.Equal(t, "slot-sched-1", slots[0].ID)
 	assert.Equal(t, "slot-sched-2", slots[1].ID)
+}
+
+func TestSlot_FindSlotByScheduleID_UsesSearchQuery(t *testing.T) {
+	var gotURI string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotURI = r.URL.RequestURI()
+		w.Header().Set("Content-Type", "application/fhir+json")
+		json.NewEncoder(w).Encode(fhir_dto.FHIRBundle{ResourceType: "Bundle", Type: "searchset"})
+	}))
+	defer server.Close()
+
+	client := newTestSlotClient(server.URL, zap.NewNop())
+	_, err := client.FindSlotByScheduleID(context.Background(), "sched-111")
+	require.NoError(t, err)
+	assert.Equal(t, "/Slot?schedule=Schedule/sched-111", gotURI)
+}
+
+func TestSlot_FindSlotByScheduleAndTimeRange_EscapesTimestamps(t *testing.T) {
+	var gotRawQuery string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotRawQuery = r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/fhir+json")
+		json.NewEncoder(w).Encode(fhir_dto.FHIRBundle{ResourceType: "Bundle", Type: "searchset"})
+	}))
+	defer server.Close()
+
+	client := newTestSlotClient(server.URL, zap.NewNop())
+	start := time.Date(2025, 6, 1, 9, 0, 0, 0, time.UTC)
+	end := time.Date(2025, 6, 1, 17, 0, 0, 0, time.UTC)
+
+	_, err := client.FindSlotByScheduleAndTimeRange(context.Background(), "sched-111", start, end)
+	require.NoError(t, err)
+	assert.Contains(t, gotRawQuery, "start=eq2025-06-01T09%3A00%3A00Z")
+	assert.Contains(t, gotRawQuery, "end=eq2025-06-01T17%3A00%3A00Z")
 }
 
 func TestSlot_FindSlotByScheduleIDAndStatus_Success(t *testing.T) {
