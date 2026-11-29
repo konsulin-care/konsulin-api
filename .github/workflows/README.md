@@ -14,7 +14,7 @@ main.yml ──► docker-build.yml ──► trigger-coolify.yml ──► depl
 pull request to develop/main
       │
       ▼
-pr.yml ──► quality / static-security / codeql / integration / build
+pr.yml ──► quality / static-security / codeql / integration / e2e / build
  (authoritative PR gate; all jobs are required checks)
 
 weekly (cron Mon 03:00 UTC)
@@ -27,23 +27,23 @@ security-weekly.yml ──► zap-and-regression + fuzz jobs
 
 ### PR gate — `pr.yml` (authoritative, cannot be bypassed with `--no-verify`)
 
-Every pull request to `develop`/`main` runs five independent jobs. **All five
+Every pull request to `develop`/`main` runs six independent jobs. **All six
 are configured as required status checks** in branch protection for
 `develop`/`main`, so a PR cannot merge unless every gate is green.
 
 ### Fork pull requests
 
-The `integration` job references the `Pull Request Screening` environment to
-receive its CI credentials, and GitHub does **not** expose any secrets
-(repository or environment) to workflows triggered by `pull_request` events
-from forks. The job therefore **skips itself on fork PRs**
-(`github.event.pull_request.head.repo.full_name == github.repository`):
+The `integration` job needs repository variables (`vars.*`) for the disposable
+environment, and GitHub does **not** expose repository variables to workflows
+triggered by `pull_request` events from forks. The job therefore **skips
+itself on fork PRs** (`github.event.pull_request.head.repo.full_name ==
+github.repository`):
 
 - Same-repo PRs (feature branches pushed to `konsulin-care/konsulin-api`): the
-  full suite runs with the environment secrets resolved.
+  full environment + ZAP baseline runs with the repository variables resolved.
 - Fork PRs (external contributors): the job shows as skipped instead of
-  failing on missing secrets. The suite still runs for those commits after
-  merge, on `develop`, where the environment is available.
+  failing on missing variables. The check still runs for those commits after
+  merge, on `develop`, where the variables are available.
 
 Keep secret-using jobs behind this guard; never switch them to
 `pull_request_target` to "fix" fork coverage — that runs base-branch workflow
@@ -51,20 +51,21 @@ code with fork-influenced inputs and is a known secret-leak vector.
 
 | Job | Checks |
 |---|---|
-| `quality` | gofumpt (changed files), `go mod tidy`, golangci-lint (new issues), `go vet`, `go test`, `go test -race` |
+| `quality` | gofumpt (changed files), `go mod tidy`, golangci-lint (new issues), `go vet`, `mise run test` (`test:unit` + `test:api`, both `-race`) |
 | `static-security` | govulncheck (blocking), Trivy vuln scan (blocking, HIGH/CRITICAL), Trivy secrets/config (SARIF, non-blocking) |
 | `codeql` | CodeQL Go analysis (SARIF into Code Scanning) |
-| `integration` | disposable Docker env (`ci-env` action) + full Bruno suite (auth, RBAC, ownership-violation). An expected-4xx ownership test that starts returning 2xx fails the PR. **Skipped on fork PRs** (see above). |
+| `integration` | disposable Docker env (`ci-env` action) + OWASP ZAP baseline scan against `http://app:3200` (`-I`: warnings non-blocking). Report uploaded as an artifact. |
+| `e2e` | live journeys in `test/e2e` on testcontainers (`mise run test:e2e`); Docker is provided by the ubuntu runner |
 | `build` | vendor + app image build, then a blocking Trivy **image** scan (OS-level CVEs) with SARIF |
 
 ### Weekly security — `security-weekly.yml` (scheduled, non-blocking for PRs)
 
 Runs Mondays 03:00 UTC on the default branch (also `workflow_dispatch`):
 
-- **`zap-and-regression` job**: disposable env → full Bruno regression suite →
-  OWASP ZAP active API scan (informational, SARIF) → govulncheck + Trivy
-  freshness scans (SARIF). ZAP *complements* the Bruno authorization tests; it
-  never replaces them.
+- **`zap-and-regression` job**: disposable env → OWASP ZAP active API scan
+  against the generated OpenAPI document (informational, SARIF) → govulncheck +
+  Trivy freshness scans (SARIF). ZAP *complements* the Go API scenario tests;
+  it never replaces them.
 - **`fuzz` job**: coverage-guided Go fuzzing over the service-layer parse
   entry points (FHIR bundle/invoice responses, Xendit callbacks, webhook
   bodies), 2m budget per package. A crasher fails the run — triage the saved
@@ -89,17 +90,18 @@ fast and deterministic.
 | `DOCKER_USERNAME`, `DOCKER_PASSWORD` | `docker-build.yml` | repo |
 | `COOLIFY_URL`, `COOLIFY_SERVICE_DEV`, `COOLIFY_SERVICE_PROD`, `COOLIFY_TOKEN` | `main.yml` → `trigger-coolify.yml` | repo |
 | `SSH_HOST`, `SSH_USERNAME`, `SSH_KEY` | `main.yml` → `deploy.yml` | repo |
-| `XENDIT_SANDBOX_API_KEY` | `pr.yml` / `security-weekly.yml` (integration env) | repo |
+| `XENDIT_SANDBOX_API_KEY` | removed from the PR path; still used by the weekly workflow until it is migrated | repo |
 | `CI_POSTGRES_PASSWORD` | `ci-env` action → `.env.ci` (postgres + SuperTokens URI) | env `Pull Request Screening` |
-| `CI_REDIS_PASSWORD` | `ci-env` action → `.env.ci` (redis + gateway sessions) | env `Pull Request Screening` |
+| `CI_REDIS_PASSWORD` | `ci-env` action → `.env.ci` (redis) | env `Pull Request Screening` |
 | `CI_SUPERTOKEN_API_KEY` | `ci-env` action → `.env.ci` (SuperTokens core + SDK) | env `Pull Request Screening` |
-| `CI_SUPERADMIN_API_KEY` | `ci-env` action → `.env.ci` + `docs/api/.env` (Bruno admin) | env `Pull Request Screening` |
-| `CI_XENDIT_CALLBACK_TOKEN` | `ci-env` action → `.env.ci` + `docs/api/.env` (Bruno callbacks) | env `Pull Request Screening` |
+| `CI_SUPERADMIN_API_KEY` | `ci-env` action → `.env.ci` + health smoke test | env `Pull Request Screening` |
 | `CI_JWT_HOOK_KEY` | `ci-env` action → job env (webhook JWT signing) | env `Pull Request Screening` |
 
 Environment secrets live under **Settings → Environments → "Pull Request
 Screening"**; only jobs that declare `environment: "Pull Request Screening"`
-(`integration`, `zap-and-regression`) can read them.
+(currently the weekly `zap-and-regression` job) can read them. The PR
+`integration` job consumes repository *variables* (`vars.*`) and therefore
+skips itself on fork PRs.
 
 ## Tooling decisions and boundaries
 

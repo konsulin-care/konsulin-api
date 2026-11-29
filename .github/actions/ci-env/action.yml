@@ -1,11 +1,10 @@
-# Starts the disposable Docker-based integration environment used for API
-# security testing:
-#   1. installs the pinned Bruno CLI;
-#   2. writes the collection env (docs/api/.env) and compose interpolation env
-#      (.env.ci) using synthetic per-run credentials;
-#   3. builds the vendor + app Docker images (with the CI FROM-rewrite) in
+# Starts the disposable Docker-based integration environment used for the PR
+# security check (OWASP ZAP baseline):
+#   1. writes the compose interpolation env (.env.ci) using synthetic per-run
+#      credentials;
+#   2. builds the vendor + app Docker images (with the CI FROM-rewrite) in
 #      parallel with infrastructure startup + readiness probes;
-#   4. starts the app and waits for /health.
+#   3. starts the app and waits for /health.
 #
 # Never starts/uses production credentials or real patient data. The caller is
 # responsible for tearing the environment down (`docker compose ... down -v`)
@@ -16,35 +15,38 @@ name: Start disposable CI environment
 description: Builds and starts the isolated Docker-based integration environment with synthetic data.
 
 inputs:
-  organization:
-    description: Unique per-run organization name used as the synthetic magic-link mailbox.
-    required: true
   ci-postgres-password:
     description: "Disposable postgres password shared by the postgres service and SuperTokens URI."
     required: false
     default: ""
   ci-redis-password:
-    description: "Disposable redis password used by the redis service and gateway sessions."
+    description: "Disposable redis password used by the redis service."
     required: false
     default: ""
   ci-supertoken-api-key:
-    description: "SuperTokens API key shared between the core container and the gateway SDK."
+    description: "SuperTokens API key shared between the core container and the app."
     required: false
     default: ""
   ci-superadmin-api-key:
-    description: "Superadmin API key for Bruno fhir/admin and cleanup requests."
-    required: false
-    default: ""
-  ci-xendit-sandbox-api-key:
-    description: "Xendit sandbox API key used by the gateway for test payment calls."
-    required: false
-    default: ""
-  ci-xendit-callback-token:
-    description: "Xendit webhook callback token used by the gateway and Bruno callback tests."
+    description: "Superadmin API key for the app and the SuperTokens smoke test."
     required: false
     default: ""
   ci-jwt-hook-key:
     description: "EC P-256 PEM signing webhook JWTs inside the disposable environment."
+    required: false
+    default: ""
+  # Legacy inputs kept so the still-Bruno-based weekly workflow keeps passing
+  # actionlint until that workflow is migrated. They are not consumed here.
+  organization:
+    description: "Legacy: synthetic magic-link mailbox name (unused)."
+    required: false
+    default: ""
+  ci-xendit-sandbox-api-key:
+    description: "Legacy: Xendit sandbox API key (unused)."
+    required: false
+    default: ""
+  ci-xendit-callback-token:
+    description: "Legacy: Xendit webhook callback token (unused)."
     required: false
     default: ""
 
@@ -61,36 +63,27 @@ runs:
     - name: Write CI env files
       shell: bash
       env:
-        XENDIT_SANDBOX_API_KEY: ${{ inputs.ci-xendit-sandbox-api-key }}
         CI_POSTGRES_PASSWORD: ${{ inputs.ci-postgres-password }}
         CI_REDIS_PASSWORD: ${{ inputs.ci-redis-password }}
         CI_SUPERTOKEN_API_KEY: ${{ inputs.ci-supertoken-api-key }}
         CI_SUPERADMIN_API_KEY: ${{ inputs.ci-superadmin-api-key }}
-        CI_XENDIT_CALLBACK_TOKEN: ${{ inputs.ci-xendit-callback-token }}
         CI_JWT_HOOK_KEY: ${{ inputs.ci-jwt-hook-key }}
-        ORGANIZATION: ${{ inputs.organization }}
       run: |
         umask 077
         # Scalar credentials -> .env.ci for compose ${VAR:?} interpolation.
         {
-          printf 'XENDIT_SANDBOX_API_KEY=%s\n' "$XENDIT_SANDBOX_API_KEY"
           printf 'POSTGRES_PASSWORD=%s\n' "$CI_POSTGRES_PASSWORD"
           printf 'REDIS_PASSWORD=%s\n' "$CI_REDIS_PASSWORD"
           printf 'SUPERTOKEN_API_KEY=%s\n' "$CI_SUPERTOKEN_API_KEY"
           printf 'SUPERADMIN_API_KEY=%s\n' "$CI_SUPERADMIN_API_KEY"
-          printf 'XENDIT_CALLBACK_TOKEN=%s\n' "$CI_XENDIT_CALLBACK_TOKEN"
         } > .env.ci
-
-        # Bruno collection env (same synthetic values, sourced from the same inputs).
-        printf 'APP_BASE_URL=http://localhost:3200\nBLAZE_BASE_URL=http://localhost:8080\nSUPERADMIN_API_KEY=%s\nORGANIZATION=%s\nMAILINATOR_BASE_URL=http://localhost:8081/magiclink/api/v2\nXENDIT_CALLBACK_TOKEN=%s\n' \
-          "$CI_SUPERADMIN_API_KEY" "$ORGANIZATION" "$CI_XENDIT_CALLBACK_TOKEN" > docs/api/.env
 
         # The multiline PEM cannot live in a .env file; export it to the job
         # environment so compose interpolation of ${JWT_HOOK_KEY} sees it.
         {
           printf 'JWT_HOOK_KEY<<EOF\n%s\nEOF\n' "$CI_JWT_HOOK_KEY"
         } >> "$GITHUB_ENV"
-        echo "wrote .env.ci and docs/api/.env"
+        echo "wrote .env.ci"
 
     # Docker image build runs in parallel with infrastructure startup to
     # reduce total CI wall time. The background subshell handles compose
@@ -105,7 +98,7 @@ runs:
         # --- Background: start infra + wait for readiness ---
         (
           docker compose --env-file .env.ci -f docker-compose.ci.yml \
-            up -d postgres redis blaze supertokens ci-stub
+            up -d postgres redis blaze supertokens
 
           ok=0
           for _ in $(seq 1 120); do
@@ -166,8 +159,8 @@ runs:
         fi
 
         # SuperTokens-backed end-to-end smoke: exercises the same SDK call
-        # path (GetUserByEmail -> core) the Bruno auth chain depends on.
-        # Catches a broken app<->core connection before the bru suite bails.
+        # path (GetUserByEmail -> core) the API tests depend on.
+        # Catches a broken app<->core connection before the ZAP scan starts.
         if ! curl -fsS "http://localhost:3200/api/v1/auth/passwordless/email/exists?email=smoke@konsulin.local" \
           -H "X-API-Key: ${CI_SUPERADMIN_API_KEY}" >/dev/null 2>&1; then
           docker compose --env-file .env.ci -f docker-compose.ci.yml logs --tail=200 app supertokens 2>/dev/null || true
