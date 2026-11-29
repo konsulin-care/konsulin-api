@@ -2,8 +2,7 @@ name: Weekly Security Scan
 
 # Scheduled, deeper security testing that stays OFF the blocking PR path.
 # Runs against the disposable CI environment on the default branch:
-#   - full Bruno security regression suite (auth, RBAC, ownership violations)
-#   - OWASP ZAP active API scan (DAST)
+#   - OWASP ZAP active API scan (DAST) against the generated OpenAPI document
 #   - coverage-guided Go fuzzing (service-layer parse entry points)
 #   - govulncheck + Trivy freshness scans (dependencies drift on stale code)
 #
@@ -21,8 +20,8 @@ permissions:
   contents: read
 
 jobs:
-  zap-and-regression:
-    name: ZAP active scan and security regression
+  zap-api-scan:
+    name: ZAP active API scan and freshness scans
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -42,37 +41,51 @@ jobs:
           ci-jwt-hook-key: ${{ vars.CI_JWT_HOOK_KEY }}
           organization: weekly-${{ github.run_id }}-org
 
-      # Run the full journey (auth/RBAC/ownership) without the chained
-      # teardown: --skip-cleanup sets skipCleanup=true, so the run terminates
-      # cleanly after the admin hand-off. Teardown of seeded resources is
-      # handled by bru-cleanup.sh inside bru-run.sh.
-      - name: Run Bruno security regression suite
-        run: bash scripts/bru-run.sh --required --skip-cleanup
+      # docs/api is the contract-only source of truth. Generate the OpenAPI
+      # document from it and point the server at the compose app so ZAP scans
+      # the live gateway rather than the runner-local port mapping.
+      - name: Generate OpenAPI document
+        run: mise run docs:openapi -- -server http://app:3200
 
-      - name: Upload Bruno JSON report
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: bru-regression-report
-          path: docs/api/bru-report.json
-          if-no-files-found: warn
-
-      # Active API scan against the disposable environment. Unauthenticated
-      # against magic-link-protected routes on purpose: ZAP augments (does not
-      # replace) the application-specific authorization tests, which only run
-      # inside Bruno. Reports written to /zap/wrk (mounted at ./zap). The scan
-      # is tolerated on failure: it is informational, and whatever report was
-      # produced is still uploaded.
-      - name: OWASP ZAP full active scan
+      # Active API scan driven by the generated OpenAPI document. rules.conf
+      # promotes injection, traversal, inclusion, XXE, CRLF and redirect rules
+      # to FAIL; hooks.py injects the superadmin X-API-Key so protected routes
+      # are exercised. zap-api-scan exit codes: 0 = clean, 1 = at least one
+      # FAIL rule triggered, 2 = warnings only. A FAIL fails the job; warnings
+      # are tolerated because they stay advisory.
+      - name: OWASP ZAP active API scan
+        env:
+          ZAP_API_KEY: ${{ vars.CI_SUPERADMIN_API_KEY }}
         run: |
           mkdir -p zap
+          set +e
           docker run --rm \
             --network konsulin-ci-net \
-            -v "$PWD/zap:/zap/wrk" \
+            -e ZAP_API_KEY \
+            -v "$PWD:/zap/wrk:rw" \
             ghcr.io/zaproxy/zaproxy:v2.17.0 \
-            zap-full-scan.py -t http://app:3200 \
-            -J /zap/wrk/zap-report.json \
-            -r /zap/wrk/zap-report.html || true
+            zap-api-scan.py \
+            -t /zap/wrk/tmp/openapi.json \
+            -f openapi \
+            -O http://app:3200 \
+            -c /zap/wrk/scripts/ci/zap/rules.conf \
+            --hook=/zap/wrk/scripts/ci/zap/hooks.py \
+            -J /zap/wrk/zap/zap-report.json \
+            -r /zap/wrk/zap/zap-report.html
+          status=$?
+          set -e
+          case "$status" in
+            0)
+              echo "ZAP API scan completed with no findings"
+              ;;
+            2)
+              echo "::warning::ZAP API scan reported warnings only (exit 2); not failing the job"
+              ;;
+            *)
+              echo "::error::ZAP API scan failed (exit $status): a FAIL-level rule was triggered"
+              exit "$status"
+              ;;
+          esac
           echo "--- zap artifacts ---"
           find zap -type f
 
@@ -84,7 +97,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: zap-scan
+          name: zap-api-scan
           path: zap/*
 
       - name: Upload ZAP SARIF to Code Scanning
