@@ -9,7 +9,19 @@ linters:
     - govet
     - staticcheck
     - errcheck
+    - depguard
   settings:
+    depguard:
+      rules:
+        no-testkit-in-prod:
+          list-mode: lax
+          files:
+            - '!$test'
+            - '!**/test/**'
+            - '!**/internal/testkit/**'
+          deny:
+            - pkg: github.com/konsulin-care/konsulin-api/internal/testkit
+              desc: test doubles must never be imported by production code
     gocognit:
       min-complexity: 15
     gocyclo:
