@@ -1,0 +1,149 @@
+package api
+
+import (
+	"net/http"
+	"testing"
+
+	"github.com/konsulin-care/konsulin-api/internal/testkit"
+	"github.com/konsulin-care/konsulin-api/internal/testkit/harness"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// gatewayGuardRoutes is the explicit table of every route registered behind
+// middlewares.RequireGateway: payments, federation callbacks and deliveries,
+// referrals, services and research. Each state of the fake gateway status is
+// exercised against every entry.
+var gatewayGuardRoutes = []struct {
+	name   string
+	method string
+	path   string
+}{
+	{"pay service", http.MethodPost, "/api/v1/pay/service"},
+	{"pay appointment", http.MethodPost, "/api/v1/pay/appointment"},
+	{"federation events", http.MethodPost, "/api/v1/federation/events"},
+	{"federation deliveries", http.MethodPost, "/api/v1/federation/deliveries/{listing}"},
+	{"federation referrals", http.MethodPost, "/api/v1/federation/referrals"},
+	{"referrals send", http.MethodPost, "/api/v1/referrals"},
+	{"referrals incoming", http.MethodGet, "/api/v1/referrals/incoming"},
+	{"referrals confirm", http.MethodPost, "/api/v1/referrals/incoming/{id}/confirm"},
+	{"referrals reject", http.MethodPost, "/api/v1/referrals/incoming/{id}/reject"},
+	{"services list", http.MethodGet, "/api/v1/services"},
+	{"services invoke", http.MethodPost, "/api/v1/services/{provider}/{name}"},
+	{"services sync", http.MethodPost, "/api/v1/services/{provider}/{name}/sync"},
+	{"service request", http.MethodGet, "/api/v1/services/requests/{id}"},
+	{"research request export", http.MethodPost, "/api/v1/research/requests"},
+	{"research list requests", http.MethodGet, "/api/v1/research/requests"},
+	{"federation research export", http.MethodPost, "/api/v1/federation/research/exports"},
+	{"federation research download", http.MethodGet, "/api/v1/federation/research/exports/downloads/{token}"},
+}
+
+// The client messages the RequireGateway guard serves. They identify the
+// guard's rejection unambiguously: a controller may answer 503 GATEWAY_NOT_
+// CONFIGURED for a missing production seam, but never with these texts.
+const (
+	guardNotConfiguredMessage = "This endpoint requires the federation gateway. " +
+		"Configure APP_GATEWAY_URL and enroll this party to use it."
+	guardNotEnrolledMessage = "This endpoint requires the federation gateway. " +
+		"Enroll this party to use it."
+)
+
+// TestRequireGatewayGuardSweepsEveryRoute asserts the standalone and enrollment
+// behaviour of every RequireGateway route: with the gateway disabled each one
+// answers 503 GATEWAY_NOT_CONFIGURED, with the gateway enabled but not enrolled
+// each one answers 503 GATEWAY_NOT_ENROLLED, and an enrolled gateway lets the
+// request through to the controller instead of serving the guard rejection.
+func TestRequireGatewayGuardSweepsEveryRoute(t *testing.T) {
+	t.Parallel()
+
+	states := []struct {
+		name           string
+		status         testkit.GatewayStatus
+		wantStatus     int
+		wantDevMessage string
+		wantMessage    string
+	}{
+		{
+			name:           "disabled",
+			status:         testkit.DisabledGateway(),
+			wantStatus:     http.StatusServiceUnavailable,
+			wantDevMessage: "GATEWAY_NOT_CONFIGURED",
+			wantMessage:    guardNotConfiguredMessage,
+		},
+		{
+			name:           "enabled but not enrolled",
+			status:         testkit.UnenrolledGateway(),
+			wantStatus:     http.StatusServiceUnavailable,
+			wantDevMessage: "GATEWAY_NOT_ENROLLED",
+			wantMessage:    guardNotEnrolledMessage,
+		},
+		{
+			name:   "enrolled",
+			status: testkit.EnrolledGateway(),
+		},
+	}
+
+	for _, state := range states {
+		t.Run(state.name, func(t *testing.T) {
+			t.Parallel()
+			app := harness.NewApp(t, harness.WithGateway(state.status))
+
+			for _, route := range gatewayGuardRoutes {
+				t.Run(route.name, func(t *testing.T) {
+					status, _, body := app.As().Do(route.method, route.path, nil)
+
+					if state.wantStatus == 0 {
+						message := responseMessage(body)
+						assert.NotEqual(t, guardNotConfiguredMessage, message,
+							"%s %s must pass the guard when enrolled, body: %v",
+							route.method, route.path, body)
+						assert.NotEqual(t, guardNotEnrolledMessage, message,
+							"%s %s must pass the guard when enrolled, body: %v",
+							route.method, route.path, body)
+						return
+					}
+					envelope := requireEnvelope(t, body)
+					assert.Equal(t, state.wantStatus, status,
+						"%s %s must be rejected by the guard, body: %v",
+						route.method, route.path, body)
+					assert.Equal(t, false, envelope["success"],
+						"%s %s must answer the error envelope, body: %v",
+						route.method, route.path, body)
+					assert.Equal(t, state.wantDevMessage, envelope["dev_message"],
+						"%s %s must name the gateway state, body: %v",
+						route.method, route.path, body)
+					assert.Equal(t, state.wantMessage, envelope["message"],
+						"%s %s must serve the guard's client message, body: %v",
+						route.method, route.path, body)
+				})
+			}
+		})
+	}
+}
+
+// responseMessage extracts the client-facing message of any response body: the
+// envelope's message field or, for handlers that answer plain text (the
+// federation callback verifier answers "Unauthorized"), the raw body itself.
+// Parameters: body is the decoded response body.
+// Returns: the message, or "" when the body carries none.
+func responseMessage(body any) string {
+	envelope, ok := body.(map[string]any)
+	if !ok {
+		message, _ := body.(string)
+		return message
+	}
+	message, _ := envelope["message"].(string)
+	return message
+}
+
+// requireEnvelope decodes a response body that must be the standard error or
+// success envelope.
+// Parameters: t is the owning test, body the decoded response body.
+// Returns: the envelope.
+func requireEnvelope(t *testing.T, body any) map[string]any {
+	t.Helper()
+	envelope, ok := body.(map[string]any)
+	require.True(t, ok, "response must decode to a JSON envelope, got: %v", body)
+	return envelope
+}
