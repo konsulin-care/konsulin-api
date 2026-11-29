@@ -118,8 +118,8 @@ func SetupRoutes(
 			attachPaymentRouter(r, middlewares, ctrls.Payment, ctrls.Gateway)
 			attachScheduleRouter(r, middlewares, ctrls.Schedule)
 			// T50: the legacy WebhookController is gone; the temporary /hook
-			// aliases bind without any controller parameter.
-			attachWebhookRouter(r, middlewares)
+			// aliases bind to the same services controller as the canonical routes.
+			attachWebhookRouter(r, middlewares, ctrls.Services)
 			attachOrganizationRoutes(r, middlewares, ctrls.Organization)
 			attachPrivacyRouter(r, ctrls.Purge)
 			attachFederationRouter(r, ctrls.Federation, ctrls.Gateway, logger)

@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/konsulin-care/konsulin-api/internal/app/config"
@@ -29,15 +28,6 @@ const servicePathPrefix = "/api/v1/services"
 
 // serviceInvokeMaxBytes bounds the client body read of one invocation.
 const serviceInvokeMaxBytes = 1 << 20
-
-// hookAliasController publishes the ServicesController that serves the
-// temporary /hook aliases (T38). The routers call site for
-// attachWebhookRouter takes no controller parameter (T50), so the
-// constructor publishes the instance here for the routers package to bind;
-// the bootstrap constructs the controller (registerFederation) before it
-// registers routes (SetupRoutes). The zero value (never constructed) leaves
-// the alias routes unregistered so chi answers 404. Never panics.
-var hookAliasController atomic.Pointer[ServicesController]
 
 // hookSyncServices lists the automation listings the temporary
 // /hook/synchronous/{service} alias serves inline; every other service
@@ -84,8 +74,9 @@ type serviceListingResponse struct {
 // owner-only request reads, plus the gateway env used to reverse-map a
 // party id to the alias segment its POST path uses. Logger, limiter,
 // invoker, results and cfg may be nil (fail closed / quota 0 = unlimited).
-// The constructed controller is published on the package-level alias
-// registry so webhook_router.go can bind the temporary /hook aliases.
+// The returned controller is passed to SetupRoutes through
+// Controllers.Services, which binds both the canonical service routes and
+// the temporary /hook aliases; there is no process-wide registry.
 // Returns a controller ready to mount. Never panics.
 func NewServicesController(logger *zap.Logger, directory contracts.ListingDirectory,
 	resolver *services.ProviderResolver, limiter *services.ServiceLimiter,
@@ -102,17 +93,7 @@ func NewServicesController(logger *zap.Logger, directory contracts.ListingDirect
 		GatewayEnv: gatewayEnv,
 		AppConfig:  cfg,
 	}
-	hookAliasController.Store(ctrl)
 	return ctrl
-}
-
-// HookAliasController returns the ServicesController published by the most
-// recent NewServicesController call for the routers package to bind the
-// temporary /hook aliases on, or nil when none has been constructed yet
-// (the routes then stay unregistered and chi answers 404). Returns the
-// published controller or nil; never panics.
-func HookAliasController() *ServicesController {
-	return hookAliasController.Load()
 }
 
 // ListServices serves GET /api/v1/services: the T30 cached webhook
