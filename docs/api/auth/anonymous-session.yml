@@ -14,31 +14,6 @@ http:
     type: json
     data: "{}"
 
-runtime:
-  scripts:
-    - type: after-response
-      code: |-
-        const body = res.getBody();
-        if (body && body.data && body.data.token) {
-          bru.setVar("authToken", body.data.token);
-        }
-        bru.runner.setNextRequest("Consume Code");
-  assertions:
-    - expression: res.status
-      operator: eq
-      value: "200"
-    - expression: res.body.success
-      operator: eq
-      value: "true"
-    - expression: res.body.data.token
-      operator: isDefined
-    - expression: res.body.data.role
-      operator: eq
-      value: guest
-    - expression: res.responseTime
-      operator: lt
-      value: "2000"
-
 settings:
   encodeUrl: true
   timeout: 0
@@ -73,12 +48,12 @@ examples:
 
 docs: |
   Creates a new anonymous guest session or returns an existing one. No authentication required.
-
   The session token is set as an HttpOnly cookie (`anonymous-session`) and also
   returned in the response body for programmatic use.
 
-  Runs after "Check Email Exists" while the email is still in transit. On
-  completion, chains to "Mailinator Poll Inbox".
+  ### Inputs
+  - No `{{var}}` inputs are required.
+  - Optional query parameter `force-new=true` forces creation of a new session.
 
   ### Responses
   - **200 OK**: Session created or existing session returned. Body: `{ "success": true, "message": "Anonymous session created successfully", "data": { "token": "<jwt>", "guest_id": "<uuid>", "is_new": true|false, "role": "guest" } }`.

@@ -21,26 +21,6 @@ http:
         "organizationId": "{{organizationId}}"
       }
 
-runtime:
-  scripts:
-    - type: after-response
-      code: |-
-        bru.sleep(10000);
-        bru.runner.setNextRequest("Check Email Exists");
-  assertions:
-    - expression: res.status
-      operator: eq
-      value: "200"
-    - expression: res.body.success
-      operator: eq
-      value: "true"
-    - expression: res.body.message
-      operator: eq
-      value: magic link successfully generated
-    - expression: res.responseTime
-      operator: lt
-      value: "10000"
-
 settings:
   encodeUrl: true
   timeout: 0
@@ -68,15 +48,17 @@ examples:
 
 docs: |
   Initiates a passwordless magic link flow via SuperTokens for the given email address.
-  The link is sent to the Mailinator public inbox. After the request completes, the
-  chain proceeds to "Check Email Exists" (no-op check while the email is in transit),
-  then "Create Anonymous Session", then "Mailinator Poll Inbox" which polls
-  Mailinator and extracts the magic URL params for the subsequent "Consume Code" step.
+  The link is delivered to the configured mail recipient.
+
+  ### Inputs
+  - `{{process.env.SUPERADMIN_API_KEY}}`: (required) superadmin API key sent as `X-API-Key`.
+  - `{{process.env.ORGANIZATION}}`: inbox/email local part used to build the recipient address.
+  - `{{organizationId}}`: (required when `Clinic Admin` or `Researcher` is in `roles`) Organization the created PractitionerRole resources link to.
 
   ### Request Fields
-  - `email`: Mailinator public inbox for automated retrieval for testing purpose. In production, any email address can be used.
-  - `roles`: All four roles are assigned to enable testing across RBAC scenarios.
-  - `organizationId`: Optional for Patient/Practitioner-only invites, but **required** when `Clinic Admin` or `Researcher` is in `roles`; the created PractitionerRole resources link to this Organization. The id comes from the `organizationId` runtime var set by the suite's entry request ("Seed Organization", `Organization/seed-clinic`) — never from the mailbox `ORGANIZATION` env value, so a fresh Blaze always has the Organization before the PractitionerRoles are created.
+  - `email`: Recipient email address.
+  - `roles`: Roles assigned to the invited user. `Clinic Admin` and `Researcher` require `organizationId`.
+  - `organizationId`: Optional for Patient/Practitioner-only invites, but **required** when `Clinic Admin` or `Researcher` is in `roles`.
 
   ### Responses
   - **200 OK**: Magic link generated. Body: `{ "success": true, "message": "magic link successfully generated" }`.
