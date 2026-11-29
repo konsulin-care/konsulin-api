@@ -41,6 +41,7 @@ type options struct {
 	patientIDs      map[string]string
 	practitionerIDs map[string]string
 	blaze           *blazefake.Server
+	gateway         contracts.GatewayStatus
 }
 
 // WithIdentity registers (or replaces) one fake session identity.
@@ -74,6 +75,15 @@ func WithBlaze(server *blazefake.Server) Option {
 	return func(o *options) { o.blaze = server }
 }
 
+// WithGateway sets the gateway status the federation-dependent routes
+// consult per request. Pass a *testkit.GatewayStatus to keep the status
+// mutable after the app boots (for example to switch it to disabled).
+// Parameters: status is the gateway status to publish.
+// Returns: the option.
+func WithGateway(status contracts.GatewayStatus) Option {
+	return func(o *options) { o.gateway = status }
+}
+
 // App is one isolated instance of the real HTTP stack plus its fakes.
 type App struct {
 	// T is the owning test.
@@ -92,6 +102,8 @@ type App struct {
 	Redis *miniredis.Miniredis
 	// Webhooks is the fake gateway webhook client.
 	Webhooks *testkit.WebhookClient
+	// Gateway is the mutable gateway status RequireGateway routes consult.
+	Gateway *testkit.GatewayStatus
 	// Sender is the fake magic-link sender.
 	Sender *testkit.MagicLinkSender
 }
@@ -128,7 +140,10 @@ func NewApp(t *testing.T, opts ...Option) *App {
 	// The fake core keeps the real auth usecase in-process: no SuperTokens
 	// core is contacted and the sender receives every magic link.
 	ensureTestSuperTokens(sender)
+	webhooks := testkit.NewWebhookClient()
+	gatewayStatus := mutableGatewayStatus(o.gateway)
 	ctrls := wireCore(cfg, logger, mw, redis, sender)
+	applyGateway(&ctrls, wireGateway(cfg, logger, redis, webhooks, gatewayStatus))
 	router := chi.NewRouter()
 	routers.SetupRoutes(router, cfg, logger, mw, ctrls)
 	return &App{
@@ -139,8 +154,26 @@ func NewApp(t *testing.T, opts ...Option) *App {
 		Sessions:    reader,
 		Blaze:       blaze,
 		Redis:       redis,
-		Webhooks:    testkit.NewWebhookClient(),
+		Webhooks:    webhooks,
+		Gateway:     gatewayStatus,
 		Sender:      sender,
+	}
+}
+
+// mutableGatewayStatus wraps the configured gateway status in the mutable
+// fake the app publishes, so tests may switch the gateway state after boot.
+// Parameters: status is the configured status (nil means disabled).
+// Returns: the mutable status.
+func mutableGatewayStatus(status contracts.GatewayStatus) *testkit.GatewayStatus {
+	if mutable, ok := status.(*testkit.GatewayStatus); ok && mutable != nil {
+		return mutable
+	}
+	if status == nil {
+		return &testkit.GatewayStatus{}
+	}
+	return &testkit.GatewayStatus{
+		EnabledValue:  status.Enabled(),
+		EnrolledValue: status.Enrolled(),
 	}
 }
 
@@ -150,6 +183,7 @@ func newOptions() *options {
 		identities:      map[string]testkit.Identity{},
 		patientIDs:      map[string]string{},
 		practitionerIDs: map[string]string{},
+		gateway:         testkit.EnrolledGateway(),
 	}
 	o.identities[constvars.KonsulinRoleGuest] = testkit.Identity{
 		UserID: "guest-user",
@@ -185,6 +219,9 @@ func newConfig(fhirBaseURL string) *config.InternalConfig {
 			SuperadminAPIKeyRateLimit: 10000,
 		},
 		FHIR: config.AppFHIR{BaseUrl: fhirBaseURL},
+		Gateway: config.AppGateway{
+			AutomationPartyID: "automation-party",
+		},
 		Supertoken: config.AppSupertoken{
 			KonsulinTenantID: "public",
 		},
