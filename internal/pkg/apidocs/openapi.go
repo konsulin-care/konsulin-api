@@ -50,17 +50,21 @@ func ToOpenAPI(endpoints []Endpoint, info Info) (*openapi3.T, error) {
 
 	paths := map[string]map[string]any{}
 	operations := map[string]any{}
+	securitySchemes := map[string]any{}
 
 	for _, endpoint := range endpoints {
 		if err := validateEndpoint(endpoint); err != nil {
 			return nil, err
 		}
-		path := endpoint.Path
+		collectSecuritySchemes(endpoint, securitySchemes)
+
+		path := pathOnly(endpoint.Path)
 		method := strings.ToLower(endpoint.Method)
 		key := method + " " + path
 
 		if existing, ok := operations[key].(map[string]any); ok {
 			existing[keyDescription] = appendDocs(existing[keyDescription], endpoint)
+			mergeSecurity(existing, endpoint)
 			continue
 		}
 
@@ -80,6 +84,9 @@ func ToOpenAPI(endpoints []Endpoint, info Info) (*openapi3.T, error) {
 			keyDescription: info.Description,
 		},
 		"paths": paths,
+	}
+	if len(securitySchemes) > 0 {
+		raw["components"] = map[string]any{"securitySchemes": securitySchemes}
 	}
 
 	data, err := json.Marshal(raw)
@@ -124,7 +131,29 @@ func buildOperation(endpoint Endpoint, method, path string) map[string]any {
 	if body := buildRequestBody(endpoint); body != nil {
 		operation["requestBody"] = body
 	}
+	if security := buildSecurityRequirements(endpoint); len(security) > 0 {
+		operation["security"] = security
+	}
 	return operation
+}
+
+// mergeSecurity adds security requirements to a folded operation when needed.
+func mergeSecurity(operation map[string]any, endpoint Endpoint) {
+	security := buildSecurityRequirements(endpoint)
+	if len(security) == 0 {
+		return
+	}
+	existing, _ := operation["security"].([]any)
+	seen := map[string]bool{}
+	for _, requirement := range existing {
+		seen[requirementName(requirement)] = true
+	}
+	for _, requirement := range security {
+		if !seen[requirementName(requirement)] {
+			existing = append(existing, requirement)
+		}
+	}
+	operation["security"] = existing
 }
 
 // appendDocs appends the endpoint documentation to an existing description.
@@ -143,68 +172,31 @@ func appendDocs(current any, endpoint Endpoint) string {
 	return existing + "\n\n### " + endpoint.Name + "\n" + docs
 }
 
-// buildParameters renders path variables and documented headers as parameters.
-func buildParameters(endpoint Endpoint) []any {
-	params := pathParameters(endpoint.Path)
-	if len(endpoint.Headers) == 0 {
-		return params
+// operationID builds a stable identifier from the method and path template.
+func operationID(method, path string) string {
+	cleaned := strings.Trim(operationIDPattern.ReplaceAllString(pathOnly(path), "-"), "-")
+	if cleaned == "" {
+		cleaned = "root"
 	}
-	names := make([]string, 0, len(endpoint.Headers))
-	for name := range endpoint.Headers {
-		names = append(names, name)
-	}
-	sortStrings(names)
-
-	for _, name := range names {
-		params = append(params, map[string]any{
-			"name":         name,
-			"in":           "header",
-			keyRequired:    false,
-			"schema":       map[string]any{"type": "string"},
-			keyDescription: "Documented header value: " + endpoint.Headers[name],
-		})
-	}
-	return params
+	return method + "-" + cleaned
 }
 
-// pathParameters extracts required path template variables from path.
-func pathParameters(path string) []any {
-	matches := pathParamPattern.FindAllStringSubmatch(path, -1)
-	if len(matches) == 0 {
-		return nil
-	}
-	seen := map[string]bool{}
-	params := make([]any, 0, len(matches))
-	for _, match := range matches {
-		name := strings.TrimSpace(match[1])
-		if name == "" || seen[name] {
-			continue
-		}
-		seen[name] = true
-		params = append(params, map[string]any{
-			"name":      name,
-			"in":        "path",
-			keyRequired: true,
-			"schema":    map[string]any{"type": "string"},
-		})
-	}
-	return params
-}
-
-// buildRequestBody renders the raw body example as a JSON request body.
+// buildRequestBody renders the inferred JSON request body schema.
 func buildRequestBody(endpoint Endpoint) map[string]any {
-	if strings.TrimSpace(endpoint.BodyExample) == "" {
+	raw := strings.TrimSpace(endpoint.BodyExample)
+	if raw == "" {
 		return nil
 	}
 	return map[string]any{
 		keyRequired: false,
 		"content": map[string]any{
-			"application/json": map[string]any{"example": payload(endpoint.BodyExample)},
+			"application/json": schemaContent(raw),
 		},
 	}
 }
 
-// buildResponses renders one response per documented example status code.
+// buildResponses renders one response per documented example status code with
+// an inferred JSON body schema.
 func buildResponses(endpoint Endpoint) map[string]any {
 	responses := map[string]any{}
 	for _, example := range endpoint.Examples {
@@ -219,7 +211,7 @@ func buildResponses(endpoint Endpoint) map[string]any {
 		response := map[string]any{keyDescription: responseDescription(status)}
 		if strings.TrimSpace(example.Body) != "" {
 			response["content"] = map[string]any{
-				"application/json": map[string]any{"example": payload(example.Body)},
+				"application/json": schemaContent(example.Body),
 			}
 		}
 		responses[code] = response
@@ -230,15 +222,6 @@ func buildResponses(endpoint Endpoint) map[string]any {
 	return responses
 }
 
-// payload decodes raw as JSON when possible and falls back to a plain string.
-func payload(raw string) any {
-	var decoded any
-	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
-		return raw
-	}
-	return decoded
-}
-
 // responseDescription returns a human readable description for a status code.
 func responseDescription(status int) string {
 	if text := http.StatusText(status); text != "" {
@@ -247,13 +230,53 @@ func responseDescription(status int) string {
 	return fmt.Sprintf("HTTP %d", status)
 }
 
-// operationID builds a stable identifier from the method and path template.
-func operationID(method, path string) string {
-	cleaned := strings.Trim(operationIDPattern.ReplaceAllString(path, "-"), "-")
-	if cleaned == "" {
-		cleaned = "root"
+// securityScheme maps a documented header name to its security scheme name and
+// definition, reporting false when the header is not a security header.
+func securityScheme(header string) (string, map[string]any, bool) {
+	switch strings.ToLower(strings.TrimSpace(header)) {
+	case strings.ToLower(headerAPIKey):
+		return apiKeySchemeName, map[string]any{
+			schemaTypeKey:    "apiKey",
+			parameterInKey:   parameterHeaderLoc,
+			parameterNameKey: headerAPIKey,
+		}, true
+	case strings.ToLower(headerAuth):
+		return bearerSchemeName, map[string]any{
+			schemaTypeKey: "http",
+			"scheme":      "bearer",
+		}, true
+	default:
+		return "", nil, false
 	}
-	return method + "-" + cleaned
+}
+
+// collectSecuritySchemes records the schemes required by an endpoint.
+func collectSecuritySchemes(endpoint Endpoint, schemes map[string]any) {
+	for header := range endpoint.Headers {
+		name, definition, ok := securityScheme(header)
+		if !ok {
+			continue
+		}
+		if _, exists := schemes[name]; !exists {
+			schemes[name] = definition
+		}
+	}
+}
+
+// buildSecurityRequirements renders per-operation security requirements.
+func buildSecurityRequirements(endpoint Endpoint) []any {
+	seen := map[string]bool{}
+	var requirements []any
+	for header := range endpoint.Headers {
+		name, _, ok := securityScheme(header)
+		if !ok || seen[name] {
+			continue
+		}
+		seen[name] = true
+		requirements = append(requirements, map[string]any{name: []any{}})
+	}
+	sortSecurityRequirements(requirements)
+	return requirements
 }
 
 // sortStrings sorts values in place without importing sort at call sites.
