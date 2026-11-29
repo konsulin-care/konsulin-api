@@ -1,0 +1,46 @@
+{
+  "group": "transaction",
+  "cases": [
+    {
+      "name": "transaction-commit",
+      "request": {
+        "method": "POST",
+        "path": "",
+        "body": "{\"resourceType\":\"Bundle\",\"type\":\"transaction\",\"entry\":[{\"request\":{\"method\":\"PUT\",\"url\":\"Patient/{{uuid}}\"},\"resource\":{\"resourceType\":\"Patient\",\"active\":true}}]}"
+      },
+      "capability": {
+        "resourceType": "Bundle"
+      },
+      "expected": {
+        "status": 200,
+        "contentType": "application/fhir+json;charset=utf-8",
+        "resourceType": "Bundle"
+      }
+    },
+    {
+      "name": "transaction-rollback",
+      "request": {
+        "method": "POST",
+        "path": "",
+        "body": "{\"resourceType\":\"Bundle\",\"type\":\"transaction\",\"entry\":[{\"request\":{\"method\":\"PUT\",\"url\":\"Patient/{{uuid}}\"},\"resource\":{\"resourceType\":\"Patient\",\"active\":true}},{\"request\":{\"method\":\"PUT\",\"url\":\"Patient/{{uuid2}}\"},\"resource\":{\"active\":true}}]}"
+      },
+      "capability": {
+        "resourceType": "Bundle"
+      },
+      "verify": {
+        "method": "GET",
+        "path": "Patient/{{uuid}}",
+        "status": 404
+      },
+      "expected": {
+        "status": 400,
+        "contentType": "application/fhir+json;charset=utf-8",
+        "resourceType": "OperationOutcome",
+        "outcome": {
+          "severities": ["error"],
+          "diagnostics": ["<present>"]
+        }
+      }
+    }
+  ]
+}

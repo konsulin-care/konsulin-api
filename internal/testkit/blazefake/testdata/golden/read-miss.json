@@ -1,0 +1,81 @@
+{
+  "group": "read-miss",
+  "cases": [
+    {
+      "name": "read-missing",
+      "request": {
+        "method": "GET",
+        "path": "Patient/{{uuid}}"
+      },
+      "capability": {
+        "resourceType": "Patient"
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/fhir+json;charset=utf-8",
+        "resourceType": "OperationOutcome",
+        "outcome": {
+          "severities": ["error"],
+          "codes": ["not-found"],
+          "diagnostics": ["<present>"]
+        }
+      }
+    },
+    {
+      "name": "unknown-resource-type",
+      "request": {
+        "method": "GET",
+        "path": "Frobnicator/{{uuid}}"
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/fhir+json;charset=utf-8",
+        "resourceType": "OperationOutcome",
+        "outcome": {
+          "severities": ["error"],
+          "diagnostics": ["<present>"]
+        }
+      }
+    },
+    {
+      "name": "history-missing",
+      "request": {
+        "method": "GET",
+        "path": "Patient/{{uuid}}/_history/1"
+      },
+      "capability": {
+        "resourceType": "Patient"
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/fhir+json;charset=utf-8",
+        "resourceType": "OperationOutcome",
+        "outcome": {
+          "severities": ["error"],
+          "codes": ["not-found"],
+          "diagnostics": ["<present>"]
+        }
+      }
+    },
+    {
+      "name": "delete-missing",
+      "request": {
+        "method": "DELETE",
+        "path": "Patient/{{uuid}}"
+      },
+      "capability": {
+        "resourceType": "Patient"
+      },
+      "expected": {
+        "status": 404,
+        "contentType": "application/fhir+json;charset=utf-8",
+        "resourceType": "OperationOutcome",
+        "outcome": {
+          "severities": ["error"],
+          "codes": ["not-found"],
+          "diagnostics": ["<present>"]
+        }
+      }
+    }
+  ]
+}

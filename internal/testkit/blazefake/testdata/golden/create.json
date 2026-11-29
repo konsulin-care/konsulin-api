@@ -1,0 +1,46 @@
+{
+  "group": "create",
+  "cases": [
+    {
+      "name": "put-create",
+      "request": {
+        "method": "PUT",
+        "path": "Patient/{{uuid}}",
+        "body": "{\"resourceType\":\"Patient\",\"active\":true,\"gender\":\"female\"}"
+      },
+      "capability": {
+        "resourceType": "Patient"
+      },
+      "expected": {
+        "status": 201,
+        "contentType": "application/fhir+json;charset=utf-8",
+        "resourceType": "Patient",
+        "headers": {
+          "location": "/fhir/Patient/<id>/_history/<version>",
+          "etag": "W/\"<version>\""
+        },
+        "metaVersionId": "<version>"
+      }
+    },
+    {
+      "name": "put-invalid-body",
+      "request": {
+        "method": "PUT",
+        "path": "Patient/{{uuid}}",
+        "body": "{\"resourceType\":\"Patient\",\"gender\":"
+      },
+      "capability": {
+        "resourceType": "Patient"
+      },
+      "expected": {
+        "status": 400,
+        "contentType": "application/fhir+json;charset=utf-8",
+        "resourceType": "OperationOutcome",
+        "outcome": {
+          "severities": ["error"],
+          "diagnostics": ["<present>"]
+        }
+      }
+    }
+  ]
+}
