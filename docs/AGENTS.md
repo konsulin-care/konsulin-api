@@ -10,7 +10,8 @@ This directory contains reference documents for AI agents working on this projec
 | [STRUCTURE.md](STRUCTURE.md) | Navigate the repository: what each directory contains, which files to modify for a given task |
 | [DEEPSOURCE-FIX-PATTERNS.md](DEEPSOURCE-FIX-PATTERNS.md) | Resolve common DeepSource static analysis issues: unused params/receivers, log.Fatalf, complexity, dead code, test helpers |
 | [SELF-HOSTING.md](SELF-HOSTING.md) | Onboard a self-hosted backend to the Konsulin gateway (Coolify flow, persistent data) |
-| [api/AGENTS.md](api/AGENTS.md) | Learn the Bruno collection conventions: direct-Blaze seeding, gateway auth modes, env vars, run/cleanup flow |
+| [api/AGENTS.md](api/AGENTS.md) | Learn the contract-only OpenCollection conventions: one request file per endpoint, `{{var}}` inputs, generated OpenAPI |
+| [../test/AGENTS.md](../test/AGENTS.md) | Learn the three test tiers, scenario catalog, naming and fake-stack conventions |
 
 ## How to Use
 

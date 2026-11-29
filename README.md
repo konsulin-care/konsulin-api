@@ -92,7 +92,7 @@ mise run hooks:install   # equivalent to `lefthook install`
 **pre-push** (comprehensive, in order):
 - golangci-lint and gofumpt over the whole branch diff vs `origin/develop`
 - `go test -race ./...`
-- Bruno API journey (requires the stack to be running)
+- API scenario suite (`./test/api/...`, no Docker)
 - govulncheck
 
 Every gate is a mise task, so you can run them without committing:
@@ -101,8 +101,16 @@ mise run lint          # all linters over the whole repo
 mise run lint:go --base origin/develop
 mise run test
 mise run test:api
+mise run test:e2e        # live journeys on testcontainers (needs Docker)
+mise run docs:openapi    # regenerate tmp/openapi.json from docs/api
 mise run vuln
 ```
+
+API testing is Go-only and has three tiers: unit tests, `test/api` scenarios
+against the real router with in-process fakes, and `test/e2e` live journeys on
+testcontainers. See [test/AGENTS.md](test/AGENTS.md) for the scenario catalog
+and conventions. The HTTP contract lives in the contract-only OpenCollection
+tree under [docs/api](docs/api); see [docs/api/AGENTS.md](docs/api/AGENTS.md).
 
 > **GUI git clients:** hooks shell out to `mise`, so the client needs mise on
 > its `PATH` (mise activated in the shell profile, or `mise activate --shims`).
@@ -228,7 +236,16 @@ docker run --rm -it konsulin/api-service:0.0.1 bash
 
 ## API Documentation
 
-Please see the `/docs` directory for Postman collections and API documentation, or contact the development team for access.
+The HTTP API contract is the contract-only OpenCollection tree in
+[docs/api](docs/api). Each endpoint has one canonical request file with documented
+inputs, examples and responses. Generate OpenAPI 3 from it with:
+
+```bash
+mise run docs:openapi   # writes tmp/openapi.json
+```
+
+See [docs/api/AGENTS.md](docs/api/AGENTS.md) for the file conventions and
+[test/AGENTS.md](test/AGENTS.md) for how the API is tested.
 
 ## Health Checks
 

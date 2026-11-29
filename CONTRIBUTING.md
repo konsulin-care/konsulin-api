@@ -40,9 +40,16 @@ lefthook run pre-commit   # sanity check: runs the commit gates on your changes
 
 `pre-commit` runs fast checks (file hygiene, golangci-lint, gofumpt, `go mod tidy`,
 and hadolint/actionlint when relevant); `pre-push` runs the branch-wide lint,
-`go test -race`, the Bruno API journey, and govulncheck. Both are thin wrappers
+`go test -race`, the API scenario suite, and govulncheck. Both are thin wrappers
 over mise tasks (`mise run lint`, `mise run test`, `mise run test:api`,
 `mise run vuln`), so you can run the same checks by hand.
+
+API testing is Go-only and has three tiers: unit tests, `test/api` scenario
+tests (no Docker) and `test/e2e` live journeys (testcontainers, PR check and
+`mise run test:e2e`). The HTTP contract itself is the contract-only
+OpenCollection tree in `docs/api`. See [test/AGENTS.md](test/AGENTS.md) for the
+scenario catalog and conventions, and [docs/api/AGENTS.md](docs/api/AGENTS.md)
+for the contract rules.
 
 If your git client is a GUI, make sure mise is on its `PATH` (activate mise in
 your shell profile, or use `mise activate --shims`); otherwise the hooks fail

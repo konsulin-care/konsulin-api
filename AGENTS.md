@@ -22,6 +22,12 @@ mise run logs      # tail stack logs
 mise run verify    # offline env checks (party verify)
 mise run gateway   # gateway helper
 
+# Tests
+mise run test         # unit + API scenario suites
+mise run test:api     # API scenario suites (no Docker)
+mise run test:e2e     # live journeys on testcontainers (needs Docker)
+mise run docs:openapi # regenerate OpenAPI from docs/api
+
 # Build
 bash build.sh -a 'Your Name'
 ```
@@ -41,7 +47,8 @@ See [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md).
 - **[internal/app/AGENTS.md](internal/app/AGENTS.md)** — Application layer: config, contracts, services, delivery, drivers
 - **[internal/pkg/AGENTS.md](internal/pkg/AGENTS.md)** — Shared packages: FHIR client, DTOs, constants, utilities
 - **[docs/AGENTS.md](docs/AGENTS.md)** — Documentation index: which doc answers what question
-- **[docs/api/AGENTS.md](docs/api/AGENTS.md)** — Bruno collection: direct-Blaze seeding, gateway auth modes, env vars, run/cleanup
+- **[test/AGENTS.md](test/AGENTS.md)** — Test tiers, scenario catalog, conventions and commands
+- **[docs/api/AGENTS.md](docs/api/AGENTS.md)** — Contract-only OpenCollection source of truth for the HTTP API
 
 ## Reference Documents
 
