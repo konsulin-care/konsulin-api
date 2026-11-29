@@ -29,8 +29,8 @@ docs: |
   Sets the active role for the current SuperTokens session.
 
   ### Inputs
-  - `Authorization` (header, required): `Bearer {{sessionToken}}`.
-  - `role` (body, required): role for the session, e.g. `{{activeRole}}`.
+  - `{{sessionToken}}`: (required) valid SuperTokens access token sent as `Authorization: Bearer {{sessionToken}}`.
+  - `{{activeRole}}`: (required) role to activate for the session.
 
   ### Responses
   - **200 OK**: Active role set. Body: `{ "success": true, "message": "active role set" }`.

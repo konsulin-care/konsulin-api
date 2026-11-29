@@ -42,7 +42,7 @@ docs: |
   Logs out the user from the current SuperTokens session.
 
   ### Inputs
-  - `Authorization` (header, required): `Bearer {{sessionToken}}`.
+  - `{{sessionToken}}`: (required) valid SuperTokens access token sent as `Authorization: Bearer {{sessionToken}}`.
 
   ### Responses
   - **200 OK**: Logout successful.
