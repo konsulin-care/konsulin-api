@@ -85,37 +85,25 @@ examples:
         data: '{"success":false,"message":"This endpoint requires the federation gateway. Configure APP_GATEWAY_URL and enroll this party to use it.","status_code":503,"dev_message":"GATEWAY_NOT_CONFIGURED"}'
 
 docs: |
-  Accepts a BFF-proposed appointment and starts its payment flow. Requires an authenticated session.
-
-  Inputs:
-  - `{{sessionToken}}` - SuperTokens access token of the authenticated patient
-  - `patientId`: (required) FHIR Patient reference (`Patient/ID`).
-  - `invoiceId`: (required) FHIR Invoice reference (`Invoice/ID`).
-  - `practitionerRoleId`: (required) FHIR PractitionerRole reference.
-  - `slotId`: (required) FHIR Slot reference.
-  - `appointmentId`: (required) FHIR Appointment reference (`Appointment/ID`) — the BFF-created `proposed` appointment to accept.
-  - `healthcareServiceId`: (optional) FHIR HealthcareService reference.
-  - `condition`: (optional) free-text chief complaint written by the patient
-    describing their condition (e.g. "kepala pusing dan mual sejak pagi").
-    Not a coded ICD-10 code. The payment bundle builder maps it to a FHIR
-    `Condition` resource (`evidence[0].code[0].text`, free text inside a
-    CodeableConcept, never coded) when populated; note the PAID/SETTLED
-    callback path reconstructs its request from the `external_id` only, so the
-    complaint is not carried into that bundle.
-
-  Behavior:
-  - Validates the proposed appointment (status `proposed`, matching slot/participants/window) and the slot availability.
-  - Reserves the slot as `busy-tentative` and moves the appointment to `pending`.
-  - Creates a Xendit invoice and returns the payment URL.
-  - On payment confirmation (Xendit PAID callback) the appointment becomes `booked` and the slot `busy-unavailable`.
-  - On payment expiry (Xendit EXPIRED callback) the slot, invoice, and appointment are deleted.
+  Accepts a BFF-proposed appointment and starts its payment flow.
 
   Requires an enrolled federation gateway (`APP_GATEWAY_URL` set and this
   party enrolled). Without a gateway the endpoint answers `503` with
   `dev_message` `GATEWAY_NOT_CONFIGURED`; an unenrolled party answers `503`
   with `dev_message` `GATEWAY_NOT_ENROLLED`.
 
-  Responses:
+  ### Inputs
+  - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.
+  - `{{sessionToken}}`: (required) SuperTokens access token of the authenticated patient.
+  - `patientId`: (required) FHIR Patient reference (`Patient/ID`).
+  - `invoiceId`: (required) FHIR Invoice reference (`Invoice/ID`).
+  - `practitionerRoleId`: (required) FHIR PractitionerRole reference.
+  - `slotId`: (required) FHIR Slot reference.
+  - `appointmentId`: (required) FHIR Appointment reference (`Appointment/ID`); the `proposed` appointment to accept.
+  - `healthcareServiceId`: (optional) FHIR HealthcareService reference.
+  - `condition`: (optional) free-text chief complaint (not a coded ICD-10 code).
+
+  ### Responses:
   - **201 Created**: Invoice created, payment pending. Body: `{ "success": true, "message": "Payment invoice created. Please complete payment to confirm your appointment.", "data": { "status": 201, "message": "...", "appointment": "Appointment/...", "slot": "Slot/012", "paymentUrl": "...", "expiresAt": "..." } }`.
   - **400 Bad Request**: Validation error — missing required fields, invalid reference format, or appointment not eligible for booking. Body: `{ "success": false, "message": "...", "status_code": 400 }`.
   - **404 Not Found**: The referenced appointment does not exist. Body: `{ "success": false, "message": "Appointment not found", "status_code": 404 }`.

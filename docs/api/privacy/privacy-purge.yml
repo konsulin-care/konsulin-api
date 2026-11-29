@@ -30,19 +30,11 @@ docs: |
   ResearchStudy, PlanDefinition, Questionnaire, and other shared types are never
   touched.
 
-  Inputs:
-  - `{{sessionToken}}` - SuperTokens access token of the authenticated patient
+  ### Inputs
+  - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.
+  - `{{sessionToken}}`: (required) SuperTokens access token of the authenticated patient.
 
-  Behavior:
-  - Resolves the session's FHIR Patient id, enumerates the registry of
-    actively-owned resources, and deletes only those whose body carries no
-    other `Patient/{x}` or `Practitioner/{x}` reference.
-  - Strips the Patient to a shell (`resourceType`, `id`, `meta`, `active:false`)
-    and re-runs enumeration, aborting if any actively-owned resource remains
-    (fail-closed).
-  - Deletes the SuperTokens account only after the FHIR purge succeeded.
-
-  Responses:
+  ### Responses:
   - **200 OK**: Data purged. Body: `{ "code": 200, "message": "data purged successfully" }`.
   - **401 Unauthorized / 403 Forbidden**: No valid Patient session or identity unresolvable (guest/practitioner → 403). Body: `{ "success": false, "message": "...", "status_code": 401 }`.
   - **500 Internal Server Error**: FHIR purge or account deletion failed. Body: `{ "success": false, "message": "...", "status_code": 500 }`.

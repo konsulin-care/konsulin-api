@@ -80,22 +80,21 @@ examples:
         data: '{"success":false,"message":"This endpoint requires the federation gateway. Configure APP_GATEWAY_URL and enroll this party to use it.","status_code":503,"dev_message":"GATEWAY_NOT_CONFIGURED"}'
 
 docs: |
-  Creates a payment transaction through the federation gateway. Requires an authenticated session.
-
-  On success, the backend creates a gateway checkout and returns `payment_checkout_url` (the checkout page), `trx_id` (the gateway payment ID), and `partner_trx_id` (the internal ServiceRequest identifier). Payment status changes arrive asynchronously through the gateway delivery channel.
+  Creates a payment transaction through the federation gateway.
 
   Requires an enrolled federation gateway (`APP_GATEWAY_URL` set and this party
   enrolled). Without a gateway it answers `503` with `dev_message`
   `GATEWAY_NOT_CONFIGURED`; an unenrolled party answers `503` with `dev_message`
   `GATEWAY_NOT_ENROLLED`.
 
-  Inputs:
-  - `{{sessionToken}}` - SuperTokens access token of the authenticated patient
+  ### Inputs
+  - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.
+  - `{{sessionToken}}`: (required) SuperTokens access token of the authenticated patient.
   - `total_item`: (required) item count, min 1.
   - `service`: (required) service type identifier (e.g. `consultation`).
-  - `body`: (required) service-specific payload as raw JSON — typically includes `practitionerRoleId`, `slotId`, `patientId`.
+  - `body`: (required) service-specific payload as raw JSON; typically includes `practitionerRoleId`, `slotId`, `patientId`.
 
-  Responses:
+  ### Responses:
   - **200 OK**: Payment created. Body: `{ "success": true, "message": "success", "data": { "payment_checkout_url": "...", "partner_trx_id": "...", "trx_id": "...", "amount": 50000 } }`.
   - **400 Bad Request**: Invalid or missing request fields. Body: `{ "success": false, "message": "...", "status_code": 400 }`.
   - **401 Unauthorized**: Missing or invalid authentication token. Body: `{ "success": false, "message": "...", "status_code": 401 }`.
