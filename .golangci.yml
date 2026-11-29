@@ -35,3 +35,7 @@ linters:
     paths:
       - ".*_test\\.go$"
       - vendor
+    rules:
+      - path: ^internal/testkit/
+        linters:
+          - dupl
