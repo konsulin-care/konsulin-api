@@ -2,6 +2,7 @@ info:
   name: Service Request Callback
   type: http
   seq: 1
+  tags: [webhook]
 
 http:
   method: POST
@@ -58,6 +59,9 @@ examples:
 
 docs: |
   Receives asynchronous service result callbacks from external services. Stores the result against the original service request for later retrieval.
+
+  ### Inputs
+  - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.
 
   ### Request Fields
   - `serviceRequestId`: (required) the async service request identifier.
