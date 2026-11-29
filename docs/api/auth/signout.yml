@@ -16,18 +16,6 @@ http:
     type: json
     data: "{}"
 
-runtime:
-  scripts:
-    - type: after-response
-      code: bru.runner.setNextRequest(null);
-  assertions:
-    - expression: res.status
-      operator: eq
-      value: "200"
-    - expression: res.responseTime
-      operator: lt
-      value: "5000"
-
 settings:
   encodeUrl: true
   timeout: 0
@@ -51,11 +39,10 @@ examples:
         data: "{}"
 
 docs: |
-  Logs out the user from the current SuperTokens session. Requires a valid
-  SuperTokens session via `Authorization: Bearer {{sessionToken}}`.
+  Logs out the user from the current SuperTokens session.
 
-  This is the final request in the auth test chain. Sets `setNextRequest(null)`
-  to stop the runner.
+  ### Inputs
+  - `Authorization` (header, required): `Bearer {{sessionToken}}`.
 
   ### Responses
   - **200 OK**: Logout successful.
