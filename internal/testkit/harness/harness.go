@@ -124,11 +124,13 @@ func NewApp(t *testing.T, opts ...Option) *App {
 		PatientFhirClient:      &fakePatientClient{byUID: o.patientIDs},
 		PractitionerFhirClient: &fakePractitionerClient{byUID: o.practitionerIDs},
 	}
-	ensureSuperTokens()
+	sender := testkit.NewMagicLinkSender()
+	// The fake core keeps the real auth usecase in-process: no SuperTokens
+	// core is contacted and the sender receives every magic link.
+	ensureTestSuperTokens(sender)
+	ctrls := wireCore(cfg, logger, mw, redis, sender)
 	router := chi.NewRouter()
-	// Zero-value controllers: NewApp tolerates absent controllers, matching
-	// the router contract until controllers are wired.
-	routers.SetupRoutes(router, cfg, logger, mw, routers.Controllers{})
+	routers.SetupRoutes(router, cfg, logger, mw, ctrls)
 	return &App{
 		T:           t,
 		Router:      router,
@@ -138,7 +140,7 @@ func NewApp(t *testing.T, opts ...Option) *App {
 		Blaze:       blaze,
 		Redis:       redis,
 		Webhooks:    testkit.NewWebhookClient(),
-		Sender:      testkit.NewMagicLinkSender(),
+		Sender:      sender,
 	}
 }
 
@@ -183,6 +185,9 @@ func newConfig(fhirBaseURL string) *config.InternalConfig {
 			SuperadminAPIKeyRateLimit: 10000,
 		},
 		FHIR: config.AppFHIR{BaseUrl: fhirBaseURL},
+		Supertoken: config.AppSupertoken{
+			KonsulinTenantID: "public",
+		},
 	}
 }
 
