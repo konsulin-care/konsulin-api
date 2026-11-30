@@ -6,7 +6,7 @@
       "request": {
         "method": "PUT",
         "path": "Patient/{{uuid}}",
-        "body": "{\"resourceType\":\"Patient\",\"active\":true,\"gender\":\"female\"}"
+        "body": "{\"resourceType\":\"Patient\",\"id\":\"{{uuid}}\",\"active\":true,\"gender\":\"female\"}"
       },
       "capability": {
         "resourceType": "Patient"

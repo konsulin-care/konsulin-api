@@ -6,7 +6,7 @@
       "request": {
         "method": "POST",
         "path": "",
-        "body": "{\"resourceType\":\"Bundle\",\"type\":\"transaction\",\"entry\":[{\"request\":{\"method\":\"PUT\",\"url\":\"Patient/{{uuid}}\"},\"resource\":{\"resourceType\":\"Patient\",\"active\":true}}]}"
+        "body": "{\"resourceType\":\"Bundle\",\"type\":\"transaction\",\"entry\":[{\"request\":{\"method\":\"PUT\",\"url\":\"Patient/{{uuid}}\"},\"resource\":{\"resourceType\":\"Patient\",\"id\":\"{{uuid}}\",\"active\":true}}]}"
       },
       "capability": {
         "resourceType": "Bundle"
@@ -22,7 +22,7 @@
       "request": {
         "method": "POST",
         "path": "",
-        "body": "{\"resourceType\":\"Bundle\",\"type\":\"transaction\",\"entry\":[{\"request\":{\"method\":\"PUT\",\"url\":\"Patient/{{uuid}}\"},\"resource\":{\"resourceType\":\"Patient\",\"active\":true}},{\"request\":{\"method\":\"PUT\",\"url\":\"Patient/{{uuid2}}\"},\"resource\":{\"active\":true}}]}"
+        "body": "{\"resourceType\":\"Bundle\",\"type\":\"transaction\",\"entry\":[{\"request\":{\"method\":\"PUT\",\"url\":\"Patient/{{uuid}}\"},\"resource\":{\"resourceType\":\"Patient\",\"id\":\"{{uuid}}\",\"active\":true}},{\"request\":{\"method\":\"PUT\",\"url\":\"Patient/{{uuid2}}\"},\"resource\":{\"id\":\"{{uuid2}}\",\"active\":true}}]}"
       },
       "capability": {
         "resourceType": "Bundle"

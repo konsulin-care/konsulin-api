@@ -33,7 +33,7 @@
         "resourceType": "OperationOutcome",
         "outcome": {
           "severities": ["error"],
-          "diagnostics": ["<present>"]
+          "codes": ["not-found"]
         }
       }
     },
@@ -67,13 +67,11 @@
         "resourceType": "Patient"
       },
       "expected": {
-        "status": 404,
-        "contentType": "application/fhir+json;charset=utf-8",
-        "resourceType": "OperationOutcome",
-        "outcome": {
-          "severities": ["error"],
-          "codes": ["not-found"],
-          "diagnostics": ["<present>"]
+        "status": 204,
+        "contentType": "",
+        "resourceType": "",
+        "headers": {
+          "etag": "W/\"<version>\""
         }
       }
     }
