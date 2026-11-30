@@ -163,10 +163,10 @@ func submitAnonymousQuestionnaireResponse(t *testing.T, ctx context.Context, app
 		"resourceType":  "QuestionnaireResponse",
 		"status":        "completed",
 		"questionnaire": "http://example.org/fhir/Questionnaire/e2e-anonymous",
-		"identifier": []map[string]string{{
+		"identifier": map[string]string{
 			"system": anonymousIdentifierSystem,
 			"value":  guestID,
-		}},
+		},
 		"item": []map[string]any{{
 			"linkId": "q1",
 			"answer": []map[string]string{{"valueString": "e2e guest answer"}},
