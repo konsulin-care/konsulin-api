@@ -142,3 +142,34 @@ func TestEnforcer_HotReloadOnPolicyWrite(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, ok, "previously loaded rules must survive the reload")
 }
+
+// TestEnforcer_EmbeddedModelWithoutResourcesDir asserts the RBAC model is
+// embedded: the enforcer builds and enforces rules from an absolute policy path
+// even when the working directory has no resources/ directory, which is what the
+// e2e binary started from a temp dir needs.
+func TestEnforcer_EmbeddedModelWithoutResourcesDir(t *testing.T) {
+	logger := zap.NewNop()
+	// No setupEnforcerTest here: the working directory intentionally lacks
+	// resources/, so a model loaded from the file system would fail to start.
+	t.Chdir(t.TempDir())
+
+	policyPath := filepath.Join(t.TempDir(), "mounted_policy.csv")
+	writePolicyFile(t, policyPath, "p, Patient, GET, /fhir/DiagnosticReport")
+
+	mw := NewMiddlewares(logger, nil, newTestConfig(policyPath), nil, nil, nil, nil, nil, nil)
+	require.NotNil(t, mw.Enforcer)
+
+	ok, err := mw.Enforcer.Enforce("Patient", "GET", "/fhir/DiagnosticReport")
+	require.NoError(t, err)
+	assert.True(t, ok, "rule from the configured policy file must be loaded")
+
+	// The embedded model registers pathMatch, so a policy path also covers its
+	// subtree but not a sibling path that merely shares the same prefix.
+	ok, err = mw.Enforcer.Enforce("Patient", "GET", "/fhir/DiagnosticReport/123")
+	require.NoError(t, err)
+	assert.True(t, ok, "pathMatch must match a deeper path under the policy path")
+
+	ok, err = mw.Enforcer.Enforce("Patient", "GET", "/fhir/DiagnosticReports")
+	require.NoError(t, err)
+	assert.False(t, ok, "pathMatch must stop at a segment boundary")
+}

@@ -10,8 +10,11 @@ import (
 	"github.com/konsulin-care/konsulin-api/internal/app/config"
 	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/utils"
+	"github.com/konsulin-care/konsulin-api/resources"
 
 	"github.com/casbin/casbin/v2"
+	"github.com/casbin/casbin/v2/model"
+	fileadapter "github.com/casbin/casbin/v2/persist/file-adapter"
 	"github.com/fsnotify/fsnotify"
 	"github.com/go-chi/httprate"
 	"go.uber.org/zap"
@@ -29,11 +32,20 @@ func resolveRBACPolicyPath(policyPath string) string {
 	return policyPath
 }
 
-// newEnforcer creates a Casbin synced enforcer with RBAC model and custom
-// pathMatch function, loading policies from the configured RBAC policy path.
-// The synced enforcer guards concurrent Enforce and LoadPolicy calls.
+// newEnforcer creates a Casbin synced enforcer with the embedded RBAC model
+// and custom pathMatch function, loading policies from the configured RBAC
+// policy path. The model is embedded so startup never depends on the process
+// working directory; only the policy file is read from disk. The synced
+// enforcer guards concurrent Enforce and LoadPolicy calls.
 func newEnforcer(logger *zap.Logger, policyPath string) *casbin.SyncedEnforcer {
-	enforcer, err := casbin.NewSyncedEnforcer("resources/rbac_model.conf", resolveRBACPolicyPath(policyPath))
+	rbacModel, err := model.NewModelFromString(resources.RBACModel)
+	if err != nil {
+		logger.Fatal("failed to parse RBAC model", zap.Error(err))
+	}
+
+	adapter := fileadapter.NewAdapter(resolveRBACPolicyPath(policyPath))
+
+	enforcer, err := casbin.NewSyncedEnforcer(rbacModel, adapter)
 	if err != nil {
 		logger.Fatal("failed to load RBAC policies", zap.Error(err))
 	}

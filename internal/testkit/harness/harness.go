@@ -25,9 +25,12 @@ import (
 	"github.com/konsulin-care/konsulin-api/internal/pkg/utils"
 	"github.com/konsulin-care/konsulin-api/internal/testkit"
 	"github.com/konsulin-care/konsulin-api/internal/testkit/blazefake"
+	"github.com/konsulin-care/konsulin-api/resources"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/casbin/casbin/v2"
+	"github.com/casbin/casbin/v2/model"
+	fileadapter "github.com/casbin/casbin/v2/persist/file-adapter"
 	"github.com/go-chi/chi/v5"
 	"go.uber.org/zap"
 )
@@ -251,8 +254,9 @@ func newConfig(fhirBaseURL string) *config.InternalConfig {
 	}
 }
 
-// newEnforcer loads the real Casbin model and policy from the repository root
-// and registers the same pathMatch function as middlewares.NewMiddlewares.
+// newEnforcer builds the enforcer from the embedded Casbin model and the real
+// policy stored in the repository root, and registers the same pathMatch
+// function as middlewares.NewMiddlewares.
 // Parameters: t is the owning test.
 // Returns: the synced enforcer.
 func newEnforcer(t *testing.T) *casbin.SyncedEnforcer {
@@ -262,10 +266,12 @@ func newEnforcer(t *testing.T) *casbin.SyncedEnforcer {
 		t.Fatal("harness: cannot resolve source path")
 	}
 	root := filepath.Join(filepath.Dir(thisFile), "..", "..", "..")
-	enforcer, err := casbin.NewSyncedEnforcer(
-		filepath.Join(root, "resources", "rbac_model.conf"),
-		filepath.Join(root, "resources", "rbac_policy.csv"),
-	)
+	rbacModel, err := model.NewModelFromString(resources.RBACModel)
+	if err != nil {
+		t.Fatalf("harness: parse RBAC model: %v", err)
+	}
+	adapter := fileadapter.NewAdapter(filepath.Join(root, "resources", "rbac_policy.csv"))
+	enforcer, err := casbin.NewSyncedEnforcer(rbacModel, adapter)
 	if err != nil {
 		t.Fatalf("harness: load RBAC policy: %v", err)
 	}
