@@ -208,16 +208,15 @@ func (s *Server) handleInstance(w http.ResponseWriter, r *http.Request, body []b
 		s.writeJSON(w, encoding, http.StatusOK, data)
 		return
 	}
-	if r.Method != http.MethodPut {
-		s.writeJSON(w, encoding, http.StatusMethodNotAllowed, notFoundOutcome(""))
+	if r.Method == http.MethodPut {
+		s.handlePut(w, body, encoding, resourceType, id)
 		return
 	}
-	data, err := decodeResource(body)
-	if err != nil {
-		s.writeJSON(w, encoding, http.StatusBadRequest, notFoundOutcome("Invalid resource."))
+	if r.Method == http.MethodDelete {
+		s.handleDelete(w, encoding, resourceType, id)
 		return
 	}
-	s.writeCreate(w, encoding, resourceType, id, data)
+	s.writeJSON(w, encoding, http.StatusMethodNotAllowed, notFoundOutcome(""))
 }
 
 func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request, encoding, resourceType, id, version string) {

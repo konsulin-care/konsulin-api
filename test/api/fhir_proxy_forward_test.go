@@ -32,8 +32,12 @@ const (
 	proxyClientMIME = "application/json"
 )
 
-// proxyOrganizationBody is a valid Organization payload for POST and PUT.
+// proxyOrganizationBody is a valid Organization payload for POST.
 const proxyOrganizationBody = `{"resourceType":"Organization","name":"Forward Clinic"}`
+
+// proxyOrganizationUpdateBody is the PUT payload: FHIR R4 requires the body id
+// to match the id in the URL.
+const proxyOrganizationUpdateBody = `{"resourceType":"Organization","id":"org-1","name":"Forward Clinic"}`
 
 // TestFHIRProxyForwardsRequest asserts the /fhir bridge forwards method, path,
 // raw query and body to the fake Blaze verbatim while forcing the FHIR media
@@ -67,7 +71,7 @@ func TestFHIRProxyForwardsRequest(t *testing.T) {
 			name:       "PUT forces FHIR media types",
 			method:     http.MethodPut,
 			path:       proxyOrganizationPath + "/" + proxyOrganizationID,
-			body:       []byte(proxyOrganizationBody),
+			body:       []byte(proxyOrganizationUpdateBody),
 			superadmin: true,
 			wantStatus: http.StatusCreated,
 		},
