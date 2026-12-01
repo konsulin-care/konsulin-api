@@ -39,11 +39,16 @@ const (
 // body: entries whose resource type no role may GET are dropped.
 func TestFHIRProxyResponseEncodings(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"an upstream body compressed with gzip, br or zstd is decoded for filtering and re-encoded on the way out, proving the RBAC filter runs on the decoded body",
+		"the proxied response returns 200 and keeps the upstream content encoding | the FHIR media type is preserved | RBAC drops the disallowed entry and keeps GET-allowed entries")
 
 	for _, encoding := range []string{"gzip", "br", "zstd"} {
 		encoding := encoding
 		t.Run(encoding, func(t *testing.T) {
 			t.Parallel()
+			harness.Scenario(t, encoding,
+				"the "+encoding+" response returns 200 and keeps the "+encoding+" content encoding | the FHIR media type is preserved | RBAC drops the disallowed entry and keeps GET-allowed entries")
 			app := harness.NewApp(t, harness.WithIdentity(constvars.KonsulinRoleSuperadmin, testkit.Identity{
 				UserID:     "superadmin-user",
 				Roles:      []string{constvars.KonsulinRoleSuperadmin},
@@ -76,6 +81,9 @@ func TestFHIRProxyResponseEncodings(t *testing.T) {
 // unknown or the compressed body cannot be decoded.
 func TestFHIRProxyResponseFailClosed(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"the proxy fails closed with a 500 error envelope and no upstream body leak when the content encoding is unknown or the compressed body cannot be decoded",
+		"the request returns 500 | the response is the standard error envelope")
 
 	tests := []struct {
 		name     string
@@ -98,6 +106,8 @@ func TestFHIRProxyResponseFailClosed(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			harness.Scenario(t, tt.name,
+				"the "+tt.encoding+" response fails closed with 500 and an error envelope")
 			app := harness.NewApp(t)
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set(constvars.HeaderContentEncoding, tt.encoding)

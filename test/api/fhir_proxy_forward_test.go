@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -44,6 +45,9 @@ const proxyOrganizationUpdateBody = `{"resourceType":"Organization","id":"org-1"
 // types: Accept on every request and Content-Type on POST and PUT writes.
 func TestFHIRProxyForwardsRequest(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"the /fhir bridge forwards method, path, raw query and body to the fake Blaze verbatim while forcing the FHIR media types",
+		"the proxied request returns the wanted status | exactly one upstream request is made | method, path and raw query are forwarded verbatim | Accept is forced on every request and Content-Type on writes | the request body is forwarded")
 
 	tests := []struct {
 		name       string
@@ -81,6 +85,14 @@ func TestFHIRProxyForwardsRequest(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			criteria := fmt.Sprintf("%s reaches Blaze verbatim with status %d | Accept is forced to %s", tt.method, tt.wantStatus, proxyFHIRMIME)
+			if tt.method != http.MethodGet {
+				criteria += fmt.Sprintf(" | Content-Type is forced to %s", proxyFHIRMIME)
+			}
+			if tt.body != nil {
+				criteria += " | the request body is forwarded verbatim"
+			}
+			harness.Scenario(t, tt.name, criteria)
 			app := harness.NewApp(t)
 			request := app.As().WithHeader("Accept", proxyClientMIME)
 			if tt.superadmin {
@@ -114,6 +126,9 @@ func TestFHIRProxyForwardsRequest(t *testing.T) {
 // on the bridge handler itself.
 func TestFHIRProxyForcesPATCHContentType(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"the bridge forces the FHIR media types on PATCH even though no RBAC policy grants it",
+		"the upstream PATCH rejection is mapped to 405 | exactly one upstream request is made | Accept and Content-Type are forced to the FHIR media type | the PATCH body is forwarded")
 
 	app := harness.NewApp(t)
 	payload := []byte(proxyOrganizationBody)
@@ -134,6 +149,9 @@ func TestFHIRProxyForcesPATCHContentType(t *testing.T) {
 // reach the upstream Blaze server.
 func TestFHIRProxyRejectsUnsafePaths(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"paths containing .. or a leading slash after the mount prefix are rejected with the error envelope and never reach the upstream Blaze server",
+		"each unsafe path returns 500 with an error envelope | no request reaches Blaze")
 
 	paths := []string{
 		"/fhir/../Patient",
@@ -145,6 +163,8 @@ func TestFHIRProxyRejectsUnsafePaths(t *testing.T) {
 		path := path
 		t.Run(path, func(t *testing.T) {
 			t.Parallel()
+			harness.Scenario(t, path,
+				"unsafe path is rejected with 500 and an error envelope | it never reaches Blaze")
 			app := harness.NewApp(t)
 
 			status, _, body := doBridge(t, app, http.MethodGet, path, nil)
@@ -161,6 +181,9 @@ func TestFHIRProxyRejectsUnsafePaths(t *testing.T) {
 // diagnostics as the client message.
 func TestFHIRProxyMapsUpstreamErrors(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"an upstream status of 400 or above is mapped to the standard error envelope carrying the upstream OperationOutcome diagnostics as the client message",
+		"the upstream status is mapped unchanged | the response is an error envelope | the message carries the OperationOutcome diagnostics | the request reaches Blaze once")
 
 	tests := []struct {
 		name        string
@@ -177,6 +200,7 @@ func TestFHIRProxyMapsUpstreamErrors(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			harness.Scenario(t, tt.name, fmt.Sprintf("upstream status %d is mapped unchanged | the envelope carries the OperationOutcome diagnostics %q | the request reaches Blaze once", tt.status, tt.diagnostics))
 			app := harness.NewApp(t)
 			app.Blaze.Fail("Questionnaire", tt.status, proxyOutcome(tt.code, tt.diagnostics))
 

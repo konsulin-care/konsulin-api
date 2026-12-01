@@ -22,6 +22,7 @@ import (
 	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_dto"
 	"github.com/konsulin-care/konsulin-api/internal/testkit/blazefake"
+	"github.com/konsulin-care/konsulin-api/internal/testkit/harness"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -47,10 +48,16 @@ type fhirSearchCase struct {
 // fake Blaze, exactly like the privacy purge scenarios.
 func TestFHIRQueries(t *testing.T) {
 	if os.Getenv(fhirQueryScenarioEnv) == "1" {
+		harness.Scenario(t,
+			"every fhir_spark search builder only sends search parameters the real Blaze declares",
+			"every typed search is accepted by the strict fake Blaze | each search reaches the fake exactly once as a GET | the strict fake rejects an undeclared search parameter")
 		runFHIRQueryScenario(t)
 		return
 	}
 	t.Parallel()
+	harness.Scenario(t,
+		"every fhir_spark search builder only sends search parameters the real Blaze declares",
+		"the child process binds every typed client to a fresh strict fake Blaze | every typed search is accepted | the strict fake rejects an undeclared search parameter")
 	cmd := exec.Command(os.Args[0], "-test.run=^TestFHIRQueries$")
 	cmd.Env = append(os.Environ(), fhirQueryScenarioEnv+"=1")
 	out, err := cmd.CombinedOutput()
@@ -166,6 +173,8 @@ func runFHIRQueryScenario(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			harness.Scenario(t, tc.name,
+				"the "+tc.name+" search is accepted by the strict fake Blaze | it reaches the fake exactly once as GET /fhir/"+tc.resource)
 			before := len(blaze.Requests())
 			require.NoError(t, tc.search(ctx),
 				"%s search must be accepted by the strict fake Blaze", tc.name)
@@ -179,6 +188,8 @@ func runFHIRQueryScenario(t *testing.T) {
 	}
 
 	t.Run("undeclared parameter rejected", func(t *testing.T) {
+		harness.Scenario(t, "undeclared parameter rejected",
+			"the strict fake rejects a search parameter no CapabilityStatement declares | the response is 400 with an OperationOutcome")
 		requireUndeclaredParamRejected(t, blaze)
 	})
 }

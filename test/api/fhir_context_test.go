@@ -83,6 +83,9 @@ func (c *contextLookupClient) get(ctx context.Context, resourceType string, quer
 // PractitionerRole by practitioner reference on the fake Blaze server.
 func TestFHIRContextOwnershipLookups(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"building the ownership context seeds the caller's own Patient by supertoken identifier and the practitioner's PractitionerRole by practitioner reference on the fake Blaze server",
+		"the practitioner reads their own Patient with 200 | the ownership context looks the Patient up by supertoken identifier on Blaze | the ownership context looks the PractitionerRole up by practitioner on Blaze")
 
 	app := contextApp(t, contextBlaze(t), nil)
 	status, _, body := app.As(constvars.KonsulinRolePractitioner).
@@ -102,6 +105,9 @@ func TestFHIRContextOwnershipLookups(t *testing.T) {
 // own sender or recipient reference.
 func TestFHIRCommunicationRedaction(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"Communication responses are reduced to the ownership rule's RedactKeep fields unless the query carries the caller's own sender or recipient reference",
+		"each search returns 200 with entries | an own sender or recipient search keeps the full fields status and note | a redacted Communication keeps only RedactKeep fields and drops status and note")
 
 	tests := []struct {
 		name   string
@@ -121,6 +127,11 @@ func TestFHIRCommunicationRedaction(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			criteria := "the search returns 200 with entries | redacted Communication keeps only RedactKeep fields and drops status and note"
+			if tt.full {
+				criteria = "the search returns 200 with entries | own sender or recipient search keeps the full fields status and note"
+			}
+			harness.Scenario(t, tt.name, criteria)
 			identity := testkit.Identity{UserID: tt.role + "-user", Roles: tt.roles, ActiveRole: tt.active}
 			app := contextApp(t, contextBlaze(t), harness.WithIdentity(tt.role, identity))
 			status, _, body := app.As(tt.role).Do(http.MethodGet, tt.path, nil)
@@ -149,6 +160,9 @@ func TestFHIRCommunicationRedaction(t *testing.T) {
 // read the other identity's resources.
 func TestFHIRContextDualIdentity(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"a user holding both Patient and Practitioner roles is evaluated with both identities so each active role can read the other identity's resources",
+		"each resource returns 200 and decodes to an object | the resource is owned under one of the caller's identities")
 
 	tests := []struct {
 		name   string
@@ -162,6 +176,8 @@ func TestFHIRContextDualIdentity(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			harness.Scenario(t, tt.name,
+				"active role "+tt.active+" reads "+tt.path+" with 200 | the resource is owned under one of the caller's identities")
 			identity := testkit.Identity{
 				UserID:     "patient-user",
 				Roles:      []string{constvars.KonsulinRolePatient, constvars.KonsulinRolePractitioner},

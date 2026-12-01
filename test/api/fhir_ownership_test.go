@@ -40,6 +40,9 @@ const (
 // returns the resource body.
 func TestFHIRSingleResourceOwnership(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"a patient may read their own Patient resource while reading another patient's resource returns 403 and never returns the resource body",
+		"the own Patient returns 200 and is returned by id | another patient's resource is denied with 401 or 403 and an error envelope | the forbidden Patient body is never returned")
 
 	tests := []struct {
 		name      string
@@ -54,6 +57,11 @@ func TestFHIRSingleResourceOwnership(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			criteria := fmt.Sprintf("GET %s is denied with 401 or 403 and an error envelope | the forbidden Patient body is never returned", tt.patientID)
+			if tt.allowed {
+				criteria = fmt.Sprintf("GET %s returns 200 | the owned Patient is returned by id", tt.patientID)
+			}
+			harness.Scenario(t, tt.name, criteria)
 			app := harness.NewApp(t, harness.WithBlaze(ownershipPatients(t)))
 
 			status, _, body := app.As(constvars.KonsulinRolePatient).
@@ -83,6 +91,9 @@ func TestFHIRSingleResourceOwnership(t *testing.T) {
 // only when ownership confirms it.
 func TestFHIRBundleOwnershipFiltering(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"a search Bundle drops unowned entries, resets total only when it was present, and keeps a referenced entry only when ownership confirms it",
+		"GET succeeds with 200 and a Bundle | only ownership-confirmed entries remain | unowned entries are dropped | a present total is reset to the entry count and an absent total stays absent")
 
 	tests := []struct {
 		name        string
@@ -108,6 +119,11 @@ func TestFHIRBundleOwnershipFiltering(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			criteria := fmt.Sprintf("GET %s returns 200 | entries are %v | total stays absent", tt.path, tt.wantEntries)
+			if tt.wantTotal {
+				criteria = fmt.Sprintf("GET %s returns 200 | entries are %v | total is reset to %d", tt.path, tt.wantEntries, len(tt.wantEntries))
+			}
+			harness.Scenario(t, tt.name, criteria)
 			app := harness.NewApp(t, harness.WithBlaze(ownershipAppointments(t)), ownershipDualRoleIdentity())
 
 			status, _, body := app.As(constvars.KonsulinRolePatient).Do(http.MethodGet, tt.path, nil)
