@@ -83,6 +83,23 @@ in pre-push; it runs in the CI PR check and via `mise run test:e2e`.
    Blaze image with `go -C test/e2e test -run TestCaptureReplay -update`.
 7. **Keep `internal/testkit` test-only.** Production code must never import
    it; depguard rejects that import outside tests and `internal/testkit`.
+8. **Narrate every scenario through the `Scenario` helper.** Every top-level
+   scenario test logs its name and success criteria with `harness.Scenario(t,
+   name, criteria)` as the first statement of its body, before any setup. Table
+   rows log their own criteria from the row's `want` fields, so each row names
+   what it checks. Lift the criteria text from the assertions themselves — copy
+   the expected value or the `want` field next to the check, never paraphrase
+   it as prose — so the log line cannot drift from what the test asserts. The
+   logged `scenario:` and `criteria:` lines are the only source of truth for a
+   green run: the doc comment above a test is not printed by `go test`. The
+   e2e tier has a deliberate duplicate of the helper (`test/e2e/scenario.go`)
+   because `test/e2e` is a nested module that imports nothing from the root
+   module, so sharing `internal/testkit/harness` would create a cross-module
+   dependency.
+   `harness.MissingScenarioHeaders`, driven by
+   `test/api/scenario_guard_test.go`, scans Go sources and fails when a
+   scenario test has no `Scenario` header or passes blank criteria, so the
+   convention survives future tests.
 
 ## Lint rules for `internal/testkit`
 
@@ -99,10 +116,14 @@ in pre-push; it runs in the CI PR check and via `mise run test:e2e`.
 ```bash
 mise run test           # unit + API scenario suites
 mise run test:unit      # go test -race for everything except test/api and testkit
-mise run test:api       # go test -race -shuffle=on ./test/api/... ./internal/testkit/...
-mise run test:e2e       # nested e2e module on testcontainers (needs Docker)
+mise run test:api       # go test -race -v -shuffle=on ./test/api/... ./internal/testkit/...
+mise run test:e2e       # go -C test/e2e test -v, testcontainers (needs Docker)
 mise run docs:openapi   # regenerate tmp/openapi.json from docs/api
 ```
+
+Both scenario tasks pass `-v`; that verbose output is the scenario log
+(`scenario:` / `criteria:` lines plus the cleanup `PASS` verdict), so there is
+no JSON report or third-party formatter.
 
 `mise run lint:mod` tidies both the root module and `test/e2e/go.mod`.
 
