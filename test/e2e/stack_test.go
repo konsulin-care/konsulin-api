@@ -74,6 +74,7 @@ func TestMain(m *testing.M) {
 	ctx, cancel := context.WithTimeout(context.Background(), stackStartup)
 	defer cancel()
 
+	started := time.Now()
 	s, err := startStack(ctx)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "e2e: start stack: %v\n", err)
@@ -88,6 +89,11 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	liveApp = app
+
+	fmt.Fprintf(os.Stderr, "e2e: stack up in %s: postgres=%s supertokens=%s blaze=%s redis=%s app=%s\n",
+		time.Since(started).Round(time.Millisecond),
+		s.postgresDSN, s.coreURL, s.fhirURL,
+		fmt.Sprintf("%s:%s", s.redisHost, s.redisPort), app.baseURL)
 
 	code := m.Run()
 

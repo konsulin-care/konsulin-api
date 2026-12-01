@@ -115,6 +115,10 @@ var (
 // container, diffing status, content type, resource type and OperationOutcome
 // shape. With -update it rewrites the goldens from the live responses.
 func TestCaptureReplay(t *testing.T) {
+	scenario(t, "golden capture replay",
+		"every recorded golden exchange replays against live Blaze with matching status, content type, "+
+			"resource type, OperationOutcome shape and headers, and only capability entries declared in "+
+			"the CapabilityStatement are exercised")
 	s := requireStack(t)
 	declared := loadCaptureCapability(t)
 	client := &http.Client{Timeout: captureTimeout}
