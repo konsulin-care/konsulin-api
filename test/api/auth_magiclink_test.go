@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -26,6 +27,9 @@ const (
 // organization, and rejects invalid email or empty roles without contacting
 // the sender.
 func TestMagicLinkCreationContract(t *testing.T) {
+	harness.Scenario(t,
+		"the real magic-link controller creates a link for a superadmin request and rejects invalid requests without contacting the sender",
+		"superadmin request returns 200 and sends one magic link | org-scoped roles without organization return 400 | invalid email returns 400 | empty roles for an unknown user return 400 | rejected requests send nothing")
 	// Not parallel on purpose: the production AuthController constructor is a
 	// process-wide singleton, so the App that boots first owns the auth usecase
 	// and the capturing sender for the whole test binary.
@@ -76,6 +80,7 @@ func TestMagicLinkCreationContract(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			harness.Scenario(t, tt.name, fmt.Sprintf("status is %d | magic link sent is %t", tt.wantStatus, tt.wantSent))
 			app.Sender.Reset()
 
 			status, _, body := app.As().WithHeader(middlewares.HeaderAPIKey, key).
@@ -97,6 +102,9 @@ func TestMagicLinkCreationContract(t *testing.T) {
 // TestMagicLinkSuccessEnvelope asserts the accepted magic-link response is the
 // standard success envelope carrying the canonical success message.
 func TestMagicLinkSuccessEnvelope(t *testing.T) {
+	harness.Scenario(t,
+		"the accepted magic-link response is the standard success envelope carrying the canonical success message",
+		"status is 200 | success is true | message is the canonical magic-link message")
 	// Not parallel on purpose, see TestMagicLinkCreationContract.
 	app := harness.NewApp(t)
 	key := app.Config.App.SuperadminAPIKey

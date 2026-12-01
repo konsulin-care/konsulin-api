@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"testing"
@@ -33,6 +34,9 @@ const (
 // the e2e journey (T46) instead of this tier.
 func TestPasswordlessEmailExists(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"GET /api/v1/auth/passwordless/email/exists reports an existing passwordless user and rejects a missing or blank email with 400 before contacting the SuperTokens core",
+		"known email returns 200 with exists=true, status OK and patient and practitioner ids | missing email returns 400 | blank email returns 400 | rejections carry success=false and status_code 400")
 
 	tests := []struct {
 		name       string
@@ -60,6 +64,11 @@ func TestPasswordlessEmailExists(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			criteria := fmt.Sprintf("status is %d | success is false and status_code is 400", tt.wantStatus)
+			if tt.wantStatus == http.StatusOK {
+				criteria = fmt.Sprintf("status is %d | exists is true and status is OK | patient ids and practitioner ids are present", tt.wantStatus)
+			}
+			harness.Scenario(t, tt.name, criteria)
 			app := harness.NewApp(t)
 
 			status, _, body := app.As().Do(http.MethodGet, emailExistsPath+tt.query, nil)
@@ -145,6 +154,9 @@ func installAuthSessionReader(t *testing.T, reader *recordingSessionReader) {
 // that a successful call carries the new active role in the session payload
 // (the switch-active-role contract).
 func TestSetActiveRoleContract(t *testing.T) {
+	harness.Scenario(t,
+		"POST /api/v1/auth/active-role accepts a role granted to the session and updates the active role in the session payload",
+		"a granted role returns 200 with success=true and the canonical message | the payload is merged exactly once per switch | the session payload carries the new active role")
 	// Not parallel on purpose: the auth controller is a process-wide singleton,
 	// so the session seam it is given must not race with sibling tests.
 	app := harness.NewApp(t)
@@ -178,6 +190,9 @@ func TestSetActiveRoleContract(t *testing.T) {
 // TestSetActiveRoleRejectsUngrantedRole asserts an ungranted role is rejected
 // with the documented 400 and leaves the session payload untouched.
 func TestSetActiveRoleRejectsUngrantedRole(t *testing.T) {
+	harness.Scenario(t,
+		"an ungranted role is rejected with the documented 400 and leaves the session payload untouched",
+		"status is 400 | success is false | the payload is never merged | the active role stays unchanged")
 	// Not parallel on purpose, see TestSetActiveRoleContract.
 	app := harness.NewApp(t)
 	reader := newRecordingSessionReader([]string{constvars.KonsulinRolePatient}, constvars.KonsulinRolePatient)

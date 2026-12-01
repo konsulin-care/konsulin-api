@@ -28,6 +28,9 @@ const (
 // request is treated as Superadmin, not as the Guest fallback.
 func TestSuperadminAPIKeyAuthorisesMagicLink(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"a valid API key authorises magiclink and acts as Superadmin on the FHIR proxy while a keyless request is denied",
+		"valid key returns 200 with a success envelope | API-key FHIR write reaches the fake Blaze | keyless FHIR write returns 401 or 403 | denied FHIR write never reaches the fake Blaze")
 
 	app := harness.NewApp(t)
 	key := app.Config.App.SuperadminAPIKey
@@ -59,6 +62,9 @@ func TestSuperadminAPIKeyAuthorisesMagicLink(t *testing.T) {
 // reaches the handler.
 func TestAPIKeyRejectionEnvelope(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"a missing or wrong API key on the key-protected routes is rejected with an error envelope and never reaches the handler",
+		"each request returns 401 or 403 | each response is the standard error envelope")
 
 	tests := []struct {
 		name   string
@@ -77,6 +83,7 @@ func TestAPIKeyRejectionEnvelope(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			harness.Scenario(t, tt.name, "status is 401 or 403 | response is an error envelope")
 			app := harness.NewApp(t)
 			request := app.As()
 			if tt.key != "" {
@@ -95,6 +102,9 @@ func TestAPIKeyRejectionEnvelope(t *testing.T) {
 // 429 with a Retry-After hint.
 func TestAPIKeyFailureLimiter(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"repeated wrong API keys from one client IP trip the failure limiter",
+		"ten attempts return 401 with an error envelope | the eleventh attempt returns 429 with Retry-After 60")
 
 	const maxFailures = 10
 	app := harness.NewApp(t)

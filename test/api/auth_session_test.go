@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -35,6 +36,9 @@ const (
 // hands out a Guest session token, its guest id and the anon_session cookie.
 func TestAnonymousSessionIssuesGuestToken(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"POST /auth/anonymous-session hands out a Guest session token, its guest id and the anon_session cookie",
+		"status is 200 with success=true | a non-empty token, guest id and Guest role are issued | is_new is true | the anon_session cookie carries the issued token")
 
 	app := harness.NewApp(t)
 	status, header, body := app.As(anonymousNoSessionIdentity).
@@ -62,6 +66,9 @@ func TestAnonymousSessionIssuesGuestToken(t *testing.T) {
 // writes to FHIR.
 func TestAnonymousClaimRejections(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"a claim without a session is rejected and an authenticated claim without anonymous data is a no-op that never writes to FHIR",
+		"the rejection and the no-op return their documented status | neither writes a transaction to FHIR")
 
 	tests := []struct {
 		name       string
@@ -86,6 +93,7 @@ func TestAnonymousClaimRejections(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			harness.Scenario(t, tt.name, fmt.Sprintf("status is %d | no transaction is posted to FHIR", tt.wantStatus))
 			app := harness.NewApp(t)
 			app.Blaze.ResetRequests()
 
@@ -104,6 +112,9 @@ func TestAnonymousClaimRejections(t *testing.T) {
 // anonymous user's QuestionnaireResponses to the authenticated owner with a
 // transaction PUT bundle recorded on the fake Blaze.
 func TestAnonymousClaimMovesResponses(t *testing.T) {
+	harness.Scenario(t,
+		"the real claim controller moves the anonymous user's QuestionnaireResponses to the authenticated owner with a transaction PUT bundle",
+		"the claim returns 200 with success=true, claimed=true and count 1 | exactly one transaction bundle posts a PUT for the QuestionnaireResponse | subject and author move to the authenticated Patient | the anonymous identifier is dropped | a claim without data moves nothing")
 	// The production auth usecase and auth controller are process-wide
 	// singletons bound to the first App that boots, so the claim scenario runs
 	// in a re-executed binary where it owns those singletons and its fake Blaze.

@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -32,6 +33,9 @@ const (
 // that rejected requests still carry the id plus the standard error envelope.
 func TestRequestIDHeaderAndErrorEnvelope(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"the request id middleware generates an id when the client sends none, echoes a client-supplied id, and rejected requests still carry the id plus the standard error envelope",
+		"health returns 200 with a non-empty request id | a supplied request id is echoed and a missing one is generated | keyless magiclink returns 401 with the request id header and an error envelope")
 
 	tests := []struct {
 		name       string
@@ -46,6 +50,7 @@ func TestRequestIDHeaderAndErrorEnvelope(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			harness.Scenario(t, tt.name, fmt.Sprintf("health returns 200 | request id echoed is %t | keyless magiclink returns 401 with an error envelope", tt.wantEchoed))
 			app := harness.NewApp(t)
 			request := app.As()
 			if tt.requestID != "" {
@@ -75,6 +80,9 @@ func TestRequestIDHeaderAndErrorEnvelope(t *testing.T) {
 // a foreign origin is rejected and receives no allow-origin header.
 func TestCORSUnsupportedOrigin(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"the CORS preflight for the configured frontend origin succeeds while a foreign origin is rejected without an allow-origin header",
+		"the allowed preflight returns 200 with the frontend origin and credentials allowed | the foreign origin receives no allow-origin header")
 
 	app := harness.NewApp(t)
 
@@ -99,6 +107,9 @@ func TestCORSUnsupportedOrigin(t *testing.T) {
 // rejected with the standard error envelope instead of being processed.
 func TestHealthAndOversizedBody(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"GET /health returns build info without authentication and an oversized body is rejected with the standard error envelope",
+		"health returns 200 with status OK and version, tag and hash | the oversized request returns 400 with an error envelope")
 
 	app := harness.NewApp(t)
 
