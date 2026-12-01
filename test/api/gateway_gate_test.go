@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -56,6 +57,9 @@ const (
 // request through to the controller instead of serving the guard rejection.
 func TestRequireGatewayGuardSweepsEveryRoute(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"the standalone and enrollment behaviour of every RequireGateway route",
+		"disabled answers 503 GATEWAY_NOT_CONFIGURED | enabled but not enrolled answers 503 GATEWAY_NOT_ENROLLED | an enrolled gateway lets the request reach the controller instead of the guard rejection")
 
 	states := []struct {
 		name           string
@@ -87,10 +91,20 @@ func TestRequireGatewayGuardSweepsEveryRoute(t *testing.T) {
 	for _, state := range states {
 		t.Run(state.name, func(t *testing.T) {
 			t.Parallel()
+			stateCriteria := "the request passes the guard and reaches the controller"
+			if state.wantStatus != 0 {
+				stateCriteria = fmt.Sprintf("every route is rejected with status %d, dev_message %q and message %q", state.wantStatus, state.wantDevMessage, state.wantMessage)
+			}
+			harness.Scenario(t, state.name, stateCriteria)
 			app := harness.NewApp(t, harness.WithGateway(state.status))
 
 			for _, route := range gatewayGuardRoutes {
 				t.Run(route.name, func(t *testing.T) {
+					criteria := fmt.Sprintf("%s %s passes the guard when enrolled", route.method, route.path)
+					if state.wantStatus != 0 {
+						criteria = fmt.Sprintf("%s %s is rejected with status %d, dev_message %q and message %q", route.method, route.path, state.wantStatus, state.wantDevMessage, state.wantMessage)
+					}
+					harness.Scenario(t, route.name, criteria)
 					status, _, body := app.As().Do(route.method, route.path, nil)
 
 					if state.wantStatus == 0 {

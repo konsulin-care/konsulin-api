@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/csv"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -58,6 +59,9 @@ type matrixIdentity struct {
 // the ownership spec stay readable for every caller on GET.
 func TestRBACPolicyMatrix(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"the HTTP authorization decision of every identity on every FHIR resource and method matches resources/rbac_policy.csv",
+		"allowed requests are not 401/403 and reach the fake Blaze | denied requests are 401/403 and leave the fake Blaze untouched | catalog resources kept public stay readable on GET")
 
 	rows := loadPolicyRows(t)
 	allowed := indexPolicy(rows)
@@ -67,6 +71,8 @@ func TestRBACPolicyMatrix(t *testing.T) {
 		identity := identity
 		t.Run(identity.name, func(t *testing.T) {
 			t.Parallel()
+			harness.Scenario(t, identity.name,
+				fmt.Sprintf("every FHIR resource and method decision for identity %q matches %s", identity.name, policyFile))
 			app := harness.NewApp(t, identity.options...)
 			runMatrix(t, app, identity, allowed, resources)
 		})
@@ -153,6 +159,12 @@ func runMatrix(t *testing.T, app *harness.App, identity matrixIdentity, allowed 
 			method := method
 			t.Run(resource+"/"+method, func(t *testing.T) {
 				want := matrixAllows(allowed, identity.policyRole, method, policyPath, resource)
+				decision := "denied: 401 or 403 and the fake Blaze stays untouched"
+				if want {
+					decision = "allowed: no 401 or 403 and the request reaches the fake Blaze"
+				}
+				harness.Scenario(t, identity.name+" "+method+" "+policyPath,
+					fmt.Sprintf("identity %q is %s on %s %s", identity.name, decision, method, policyPath))
 				target := matrixTarget(resource, method, identity)
 				app.Blaze.ResetRequests()
 				status, _, body := app.As(identity.policyRole).

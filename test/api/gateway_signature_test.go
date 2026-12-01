@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"testing"
@@ -159,6 +160,9 @@ func bodyDigest(body []byte) string {
 // and the delivery callback reaches the controller, which answers 404 for a
 // listing with no registered handler (a 401 would mean verification failed).
 func TestGatewaySignedCallbacksAccepted(t *testing.T) {
+	harness.Scenario(t,
+		"a correctly signed settlement event and a correctly signed webhook delivery pass RequireGateway and the federation verifier",
+		"the event callback answers 200 | the delivery callback reaches the controller and answers 404 for an unregistered listing")
 	env := newSignatureEnv(t)
 
 	eventBody := []byte(`{"event":"settlement.paid","payment_id":"pay-1"}`)
@@ -179,6 +183,9 @@ func TestGatewaySignedCallbacksAccepted(t *testing.T) {
 // an altered body (the digest no longer covers the bytes) is rejected 401 by
 // the federation verifier, for both the event and the delivery callback.
 func TestGatewaySignedCallbacksRejected(t *testing.T) {
+	harness.Scenario(t,
+		"a callback with a bad signature, a wrong audience or an altered body is rejected by the federation verifier",
+		"both the event and the delivery callback answer 401 for every rejection case")
 	env := newSignatureEnv(t)
 	body := []byte(`{"event":"settlement.paid"}`)
 
@@ -237,6 +244,7 @@ func TestGatewaySignedCallbacksRejected(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			harness.Scenario(t, tt.name, fmt.Sprintf("%s is rejected with status 401", tt.name))
 			status, raw := env.post(tt.path, tt.token, tt.webhookID, tt.body)
 			assert.Equal(t, http.StatusUnauthorized, status,
 				"%s must be rejected by the verifier, body: %s", tt.name, raw)
@@ -251,6 +259,9 @@ func TestGatewaySignedCallbacksRejected(t *testing.T) {
 // again. The reservation lives in the T06 Redis replay cache the verifier
 // consults.
 func TestGatewaySignedDeliveryReplayDeduplicated(t *testing.T) {
+	harness.Scenario(t,
+		"a replayed gateway callback id is rejected as a duplicate",
+		"the first delivery reaches the controller with 404 and reserves gw:replay:webhook_id:wh-replay-1 | the replay is acknowledged 200 with an empty body and is never dispatched again")
 	env := newSignatureEnv(t)
 	body := []byte(`{"service":"konsulin-calendar"}`)
 	tok := env.mint(t, wire.TypDelivery, env.deliveryClaims("wh-replay-1", body))

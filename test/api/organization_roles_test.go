@@ -49,6 +49,9 @@ const (
 // TestOrganizationRolesContract asserts POST /organizations/{organizationId}/roles
 // registers a practitioner, denies another organization's admin and maps failures.
 func TestOrganizationRolesContract(t *testing.T) {
+	harness.Scenario(t,
+		"POST /organizations/{organizationId}/roles registers a practitioner, denies another organization's admin and maps failures",
+		"a managed organization returns 201 with the resolved practitioner, role and schedule ids and one transaction bundle | another organization is 403 without writes | a missing organization is 500 | an unknown practitioner is 404 | a failed transaction is 500 with one attempted write")
 	// The production organization controller and its usecase are process-wide
 	// singletons bound to the first App that boots, so the scenario runs in a
 	// re-executed binary where it owns them and its fake Blaze.
@@ -84,6 +87,8 @@ func runOrganizationRolesScenario(t *testing.T) {
 	app.Config.App.BaseUrl = magicLink.URL
 
 	t.Run("clinic admin registers a practitioner role and schedule", func(t *testing.T) {
+		harness.Scenario(t, "clinic admin registers a practitioner role and schedule",
+			"status is 201 with success=true | data carries the resolved practitioner id and non-empty role and schedule ids | exactly one transaction bundle is posted with a PUT PractitionerRole and a PUT Schedule referencing the practitioner and managed organization")
 		app.Blaze.ResetRequests()
 
 		status, _, body := app.As(constvars.KonsulinRoleClinicAdmin).Do(
@@ -133,6 +138,8 @@ func runOrganizationRolesScenario(t *testing.T) {
 	})
 
 	t.Run("clinic admin of another organization is denied without writes", func(t *testing.T) {
+		harness.Scenario(t, "clinic admin of another organization is denied without writes",
+			"status is 403 with an error envelope | no transaction is written to Blaze")
 		app.Blaze.ResetRequests()
 
 		status, _, body := app.As(constvars.KonsulinRoleClinicAdmin).Do(
@@ -146,6 +153,8 @@ func runOrganizationRolesScenario(t *testing.T) {
 	})
 
 	t.Run("unknown organization maps to an error", func(t *testing.T) {
+		harness.Scenario(t, "unknown organization maps to an error",
+			"status is 500 with an error envelope | no transaction is written to Blaze")
 		app.Blaze.ResetRequests()
 
 		status, _, body := app.As(constvars.KonsulinRoleClinicAdmin).Do(
@@ -159,6 +168,8 @@ func runOrganizationRolesScenario(t *testing.T) {
 	})
 
 	t.Run("unknown practitioner maps to not found", func(t *testing.T) {
+		harness.Scenario(t, "unknown practitioner maps to not found",
+			"status is 404 with an error envelope | no transaction is written to Blaze")
 		app.Blaze.ResetRequests()
 
 		status, _, body := app.As(constvars.KonsulinRoleClinicAdmin).Do(
@@ -172,6 +183,8 @@ func runOrganizationRolesScenario(t *testing.T) {
 	})
 
 	t.Run("failed transaction maps to an error", func(t *testing.T) {
+		harness.Scenario(t, "failed transaction maps to an error",
+			"status is 500 with an error envelope | exactly one failed transaction is attempted")
 		app.Blaze.ResetRequests()
 		app.Blaze.Fail("/fhir", http.StatusInternalServerError, map[string]any{
 			"resourceType": "OperationOutcome",

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -58,6 +59,9 @@ func (roleScopingPractitionerRoles) FindPractitionerRoleByPractitionerID(context
 // envelope.
 func TestFHIRPractitionerRoleScoping(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"a Practitioner reads only their own schedule, slots and their own patient's resources",
+		"own scopes return 200 and keep only the owned entry ids | the own Patient is returned | another patient's Patient is denied with an error envelope")
 
 	tests := []struct {
 		name string
@@ -84,6 +88,8 @@ func TestFHIRPractitionerRoleScoping(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			harness.Scenario(t, tt.name,
+				fmt.Sprintf("GET %s returns 200 | the returned entry ids are exactly %v", tt.path, tt.want))
 			app := roleScopingApp(t, constvars.KonsulinRolePractitioner)
 			status, _, body := app.As(constvars.KonsulinRolePractitioner).Do(http.MethodGet, tt.path, nil)
 			require.Equal(t, http.StatusOK, status, "practitioner GET %s must succeed, body: %v", tt.path, body)
@@ -94,6 +100,8 @@ func TestFHIRPractitionerRoleScoping(t *testing.T) {
 
 	t.Run("own patient readable and another patient forbidden", func(t *testing.T) {
 		t.Parallel()
+		harness.Scenario(t, "own patient readable and another patient forbidden",
+			fmt.Sprintf("GET /fhir/Patient/%s is 200 and returns that id | GET /fhir/Patient/%s is 401 or 403 with an error envelope", roleScopingPatientSelf, roleScopingPatientOther))
 		app := roleScopingApp(t, constvars.KonsulinRolePractitioner)
 		status, _, body := app.As(constvars.KonsulinRolePractitioner).
 			Do(http.MethodGet, "/fhir/Patient/"+roleScopingPatientSelf, nil)
@@ -110,6 +118,9 @@ func TestFHIRPractitionerRoleScoping(t *testing.T) {
 // outside that scope.
 func TestFHIRClinicAdminRoleScoping(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"a Clinic Admin is scoped to the organization resources it manages and forbidden on clinical resources outside that scope",
+		"managed organization resources return 200 | Patient, Condition, Appointment and Consent are denied with an error envelope")
 
 	allowed := []string{
 		"/fhir/Organization", "/fhir/Organization/" + roleScopingOrganization,
@@ -119,6 +130,7 @@ func TestFHIRClinicAdminRoleScoping(t *testing.T) {
 		path := path
 		t.Run("managed "+path, func(t *testing.T) {
 			t.Parallel()
+			harness.Scenario(t, "managed "+path, fmt.Sprintf("GET %s returns 200", path))
 			app := roleScopingApp(t, constvars.KonsulinRoleClinicAdmin)
 			status, _, body := app.As(constvars.KonsulinRoleClinicAdmin).Do(http.MethodGet, path, nil)
 			require.Equal(t, http.StatusOK, status, "clinic admin GET %s must succeed, body: %v", path, body)
@@ -130,6 +142,7 @@ func TestFHIRClinicAdminRoleScoping(t *testing.T) {
 		path := path
 		t.Run("outside scope "+path, func(t *testing.T) {
 			t.Parallel()
+			harness.Scenario(t, "outside scope "+path, fmt.Sprintf("GET %s is 401 or 403 with an error envelope", path))
 			roleScopingAssertDenied(t, roleScopingApp(t, constvars.KonsulinRoleClinicAdmin), constvars.KonsulinRoleClinicAdmin, path)
 		})
 	}
@@ -140,15 +153,22 @@ func TestFHIRClinicAdminRoleScoping(t *testing.T) {
 // redacted to their envelope fields and Patient records are forbidden.
 func TestFHIRResearcherRoleScoping(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"a Researcher sees only consented data",
+		"patient-scoped Consent reads require ownership | research Communications are redacted to the envelope fields | ResearchStudy is readable | Patient is denied")
 
 	t.Run("consent-scoped records require ownership", func(t *testing.T) {
 		t.Parallel()
+		harness.Scenario(t, "consent-scoped records require ownership",
+			fmt.Sprintf("GET /fhir/Consent/%s is 401 or 403 with an error envelope", roleScopingConsent))
 		app := roleScopingApp(t, constvars.KonsulinRoleResearcher)
 		roleScopingAssertDenied(t, app, constvars.KonsulinRoleResearcher, "/fhir/Consent/"+roleScopingConsent)
 	})
 
 	t.Run("research communications are redacted", func(t *testing.T) {
 		t.Parallel()
+		harness.Scenario(t, "research communications are redacted",
+			fmt.Sprintf("GET /fhir/Communication?topic=research is 200 | the single entry is %s | only %v are kept", roleScopingCommunication, roleScopingRedactedKeys))
 		app := roleScopingApp(t, constvars.KonsulinRoleResearcher)
 		status, _, body := app.As(constvars.KonsulinRoleResearcher).
 			Do(http.MethodGet, "/fhir/Communication?topic=research", nil)
@@ -167,6 +187,7 @@ func TestFHIRResearcherRoleScoping(t *testing.T) {
 
 	t.Run("public research catalog is readable", func(t *testing.T) {
 		t.Parallel()
+		harness.Scenario(t, "public research catalog is readable", "GET /fhir/ResearchStudy returns 200")
 		app := roleScopingApp(t, constvars.KonsulinRoleResearcher)
 		status, _, body := app.As(constvars.KonsulinRoleResearcher).Do(http.MethodGet, "/fhir/ResearchStudy", nil)
 		require.Equal(t, http.StatusOK, status, "researcher GET /fhir/ResearchStudy must succeed, body: %v", body)
@@ -174,6 +195,7 @@ func TestFHIRResearcherRoleScoping(t *testing.T) {
 
 	t.Run("patient records are forbidden", func(t *testing.T) {
 		t.Parallel()
+		harness.Scenario(t, "patient records are forbidden", "GET /fhir/Patient is 401 or 403 with an error envelope")
 		app := roleScopingApp(t, constvars.KonsulinRoleResearcher)
 		roleScopingAssertDenied(t, app, constvars.KonsulinRoleResearcher, "/fhir/Patient")
 	})
@@ -183,6 +205,9 @@ func TestFHIRResearcherRoleScoping(t *testing.T) {
 // and is denied on scoped clinical resources.
 func TestFHIRGuestRoleScoping(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"a Guest reaches only the public resource set",
+		"public resources return 200 | scoped clinical resources are denied with an error envelope")
 
 	public := []string{
 		"/fhir/Questionnaire", "/fhir/ResearchStudy", "/fhir/Organization",
@@ -192,6 +217,7 @@ func TestFHIRGuestRoleScoping(t *testing.T) {
 		path := path
 		t.Run("public "+path, func(t *testing.T) {
 			t.Parallel()
+			harness.Scenario(t, "public "+path, fmt.Sprintf("GET %s returns 200", path))
 			app := roleScopingApp(t, constvars.KonsulinRoleGuest)
 			status, _, body := app.As().Do(http.MethodGet, path, nil)
 			require.Equal(t, http.StatusOK, status, "guest GET %s must succeed, body: %v", path, body)
@@ -203,6 +229,7 @@ func TestFHIRGuestRoleScoping(t *testing.T) {
 		path := path
 		t.Run("scoped "+path, func(t *testing.T) {
 			t.Parallel()
+			harness.Scenario(t, "scoped "+path, fmt.Sprintf("GET %s is 401 or 403 with an error envelope", path))
 			roleScopingAssertDenied(t, roleScopingApp(t, constvars.KonsulinRoleGuest), constvars.KonsulinRoleGuest, path)
 		})
 	}
