@@ -32,6 +32,8 @@ type anonymousSession struct {
 func TestAnonymousClaimJourney(t *testing.T) {
 	s := requireStack(t)
 	app := requireApp(t)
+	scenario(t, "anonymous questionnaire claim",
+		"a guest questionnaire response is claimed on real Blaze with author and subject rewritten to the caller's Patient")
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 36)
@@ -68,6 +70,8 @@ func TestAnonymousClaimJourney(t *testing.T) {
 func TestPrivacyPurgeJourney(t *testing.T) {
 	s := requireStack(t)
 	app := requireApp(t)
+	scenario(t, "privacy purge",
+		"DELETE /privacy/purge erases the patient's actively-owned FHIR data on real Blaze and leaves only a PII-free Patient shell")
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 36)
@@ -111,6 +115,8 @@ func TestPrivacyPurgeJourney(t *testing.T) {
 func TestSuperadminCreatesMagicLinkForAnotherUser(t *testing.T) {
 	requireStack(t)
 	app := requireApp(t)
+	scenario(t, "superadmin magic link provisioning",
+		"the superadmin API key mints a magic link and provisions the invited Patient account")
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 36)

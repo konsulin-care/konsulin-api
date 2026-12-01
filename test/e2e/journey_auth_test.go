@@ -35,6 +35,8 @@ type signInCode struct {
 func TestMagicLinkJourney(t *testing.T) {
 	s := requireStack(t)
 	app := requireApp(t)
+	scenario(t, "magic link sign-in and sign-out",
+		"the minted code is consumed into a session carrying the granted roles, and the session is rejected after sign-out")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()

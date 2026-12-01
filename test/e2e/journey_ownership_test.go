@@ -114,6 +114,8 @@ func patientBody(t *testing.T, ctx context.Context, app *appProcess, accessToken
 func TestPatientOwnershipJourney(t *testing.T) {
 	s := requireStack(t)
 	app := requireApp(t)
+	scenario(t, "patient ownership enforcement",
+		"each patient reaches their own Patient resource, a write to the other patient's resource is denied, and the caller's own access still works")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()

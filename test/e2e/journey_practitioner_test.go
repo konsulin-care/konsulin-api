@@ -156,6 +156,8 @@ func dataString(t *testing.T, data map[string]any, key string) string {
 func TestPractitionerJourney(t *testing.T) {
 	s := requireStack(t)
 	app := requireApp(t)
+	scenario(t, "practitioner clinic flow",
+		"the practitioner flow completes: superadmin invites practitioner and clinic admin, the admin registers the role, the practitioner blocks a day, and the Slot is readable via /fhir")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
