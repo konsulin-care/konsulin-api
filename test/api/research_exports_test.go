@@ -234,8 +234,14 @@ func untarResearchExport(t *testing.T, archive []byte) string {
 func TestResearchExportsContract(t *testing.T) {
 	t.Parallel()
 
+	harness.Scenario(t,
+		"the ticket-verified inbound export pair: a received export downloads once with its token, a reused or expired token is rejected, and an export without a matching consent ticket is refused",
+		"a received export downloads once as a sealed archive that opens to the exported NDJSON rows | a reused or unknown token is rejected with an error envelope | an export without the subject's consent scope is refused with an error envelope")
+
 	t.Run("a received export can be downloaded once with its token", func(t *testing.T) {
 		t.Parallel()
+		harness.Scenario(t, "a received export can be downloaded once with its token",
+			"the first download answers 200 as application/jose | the archive opens under the requester key | the NDJSON carries the databank rows")
 		app, env := researchExportApp(t)
 		ticket := researchExportTicket(t, researchExportRequester,
 			"export:"+researchExportStudy, "jti-once")
@@ -260,6 +266,8 @@ func TestResearchExportsContract(t *testing.T) {
 
 	t.Run("an expired or reused download token is rejected", func(t *testing.T) {
 		t.Parallel()
+		harness.Scenario(t, "an expired or reused download token is rejected",
+			"the token works once with 200 | a reused token is rejected with 500 and an error envelope | an expired or unknown token is rejected with 500 and an error envelope")
 		app, env := researchExportApp(t)
 		ticket := researchExportTicket(t, researchExportRequester,
 			"export:"+researchExportStudy, "jti-reuse")
@@ -285,6 +293,8 @@ func TestResearchExportsContract(t *testing.T) {
 
 	t.Run("an export without consent for a subject is refused", func(t *testing.T) {
 		t.Parallel()
+		harness.Scenario(t, "an export without consent for a subject is refused",
+			"a ticket without the subject's export consent scope is refused with 500 and an error envelope")
 		app, env := researchExportApp(t)
 		// A ticket without the subject's export consent scope is refused.
 		ticket := researchExportTicket(t, researchExportRequester, "referral", "jti-no-consent")

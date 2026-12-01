@@ -181,8 +181,14 @@ func researchSuccessData(t *testing.T, body any) any {
 func TestResearchRequestsContract(t *testing.T) {
 	t.Parallel()
 
+	harness.Scenario(t,
+		"the research databank HTTP surface: a Researcher creates an export request, the listing route fails closed while no listing store is wired, a Patient withdrawal removes participation so later exports exclude the patient, and a role without permission and an unknown study are rejected",
+		"an export request answers 202 and echoes the partner export id with exactly one recorded request | the listing route fails closed with 503 | withdrawal answers 200 and marks only the caller's ResearchSubject and research Consent with later exports excluding the patient | a role without permission is forbidden and an unknown study is rejected")
+
 	t.Run("researcher creates and lists export requests", func(t *testing.T) {
 		t.Parallel()
+		harness.Scenario(t, "researcher creates and lists export requests",
+			"the export request answers 202 and echoes the partner export id | exactly one request is recorded with the session uid, partner and study | the listing route fails closed with 503 and an error envelope")
 		app, requester, _ := newResearchApp(t, newResearchEditor(nil))
 		researcher := app.As(constvars.KonsulinRoleResearcher)
 
@@ -206,6 +212,8 @@ func TestResearchRequestsContract(t *testing.T) {
 
 	t.Run("withdrawal removes participation and later exports exclude the patient", func(t *testing.T) {
 		t.Parallel()
+		harness.Scenario(t, "withdrawal removes participation and later exports exclude the patient",
+			"withdrawal answers 200 with the withdrawn message | the caller's ResearchSubject and research Consent are updated and no other patient's or non-research resource is touched | the study rows no longer include the withdrawn patient")
 		editor := newResearchEditor(map[string][]string{
 			constvars.ResourceResearchSubject: {
 				`{"resourceType":"ResearchSubject","id":"rs-own","status":"on-study",` +
@@ -257,6 +265,8 @@ func TestResearchRequestsContract(t *testing.T) {
 
 	t.Run("role without permission and unknown study rejected", func(t *testing.T) {
 		t.Parallel()
+		harness.Scenario(t, "role without permission and unknown study rejected",
+			"a role without permission is forbidden with an error envelope | an unknown study is rejected with an error envelope")
 		app, requester, _ := newResearchApp(t, newResearchEditor(nil))
 		requester.failByStudy = map[string]error{
 			researchUnknownStudy: fmt.Errorf("research: export request failed"),
@@ -274,6 +284,8 @@ func TestResearchRequestsContract(t *testing.T) {
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
+				harness.Scenario(t, tt.name,
+					fmt.Sprintf("the request is rejected with status %d and an error envelope", tt.want))
 				status, _, body := app.As(tt.role).Do(tt.method, tt.path, tt.body)
 				assert.Equal(t, tt.want, status, "request must be rejected, body: %v", body)
 				assertErrorEnvelope(t, status, body)

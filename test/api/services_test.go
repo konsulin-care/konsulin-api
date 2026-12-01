@@ -174,10 +174,16 @@ func servicesListings(app *harness.App) []contracts.Listing {
 func TestServicesDiscoveryAndInvocation(t *testing.T) {
 	t.Parallel()
 
+	harness.Scenario(t,
+		"the marketplace service routes run against the real router, middleware chain and Casbin policy: discovery is role-filtered, the async invocation enqueues at the provider party and reads back, the sync variant returns the opened reply, unknown providers and services fail closed, and Guest may invoke only the three permitted automation listings",
+		"guest discovery lists exactly the three permitted automation services | async invocation enqueues once at the provider party and its receipt reads back as active with no result | sync invocation returns the opened reply inline | unknown providers and services fail closed with 404 without reaching the gateway | guest may invoke only the permitted automation listings")
+
 	app, requests := newServicesApp(t)
 	guest := app.As(constvars.KonsulinRoleGuest)
 
 	t.Run("guest discovery exposes only the permitted automation services", func(t *testing.T) {
+		harness.Scenario(t, "guest discovery exposes only the permitted automation services",
+			"status is 200 | the listed names are exactly the permitted automation services | every visible provider is the automation alias")
 		status, _, body := guest.Do(http.MethodGet, servicesListPath, nil)
 		require.Equal(t, http.StatusOK, status, "guest discovery must succeed, body: %v", body)
 		names := make([]string, 0, len(servicesGuestServices))
@@ -193,6 +199,8 @@ func TestServicesDiscoveryAndInvocation(t *testing.T) {
 	})
 
 	t.Run("async invocation enqueues at the provider and reads back", func(t *testing.T) {
+		harness.Scenario(t, "async invocation enqueues at the provider and reads back",
+			"status is 202 | exactly one enqueue targets the provider party under the listing name | the owner reads the receipt back as active with no result | the receipt is created and stamped once")
 		app.Webhooks.Reset()
 		status, _, body := guest.Do(http.MethodPost,
 			fmt.Sprintf(servicesInvokePath, "interpret"), []byte(`{"text":"hello"}`))
@@ -215,6 +223,8 @@ func TestServicesDiscoveryAndInvocation(t *testing.T) {
 	})
 
 	t.Run("sync invocation returns the opened reply", func(t *testing.T) {
+		harness.Scenario(t, "sync invocation returns the opened reply",
+			"status is 200 | the opened reply is returned inline | exactly one sync forward is made")
 		app.Webhooks.Reset()
 		app.Webhooks.SetSyncResult([]byte(servicesSyncReply), nil)
 		status, _, body := guest.Do(http.MethodPost,
@@ -228,6 +238,8 @@ func TestServicesDiscoveryAndInvocation(t *testing.T) {
 	})
 
 	t.Run("unknown provider or service is rejected", func(t *testing.T) {
+		harness.Scenario(t, "unknown provider or service is rejected",
+			"each unknown or internal path returns 404 with an error envelope | no request reaches the gateway")
 		tests := []struct {
 			name string
 			path string
@@ -238,6 +250,8 @@ func TestServicesDiscoveryAndInvocation(t *testing.T) {
 			{name: "unknown sync service", path: fmt.Sprintf(servicesSyncPath, "unknown-service")},
 		}
 		for _, tt := range tests {
+			harness.Scenario(t, tt.name,
+				"status is 404 with an error envelope | the request never reaches the gateway")
 			app.Webhooks.Reset()
 			status, _, body := guest.Do(http.MethodPost, tt.path, []byte(`{}`))
 			assert.Equal(t, http.StatusNotFound, status, "%s must be rejected, body: %v", tt.name, body)
@@ -247,11 +261,18 @@ func TestServicesDiscoveryAndInvocation(t *testing.T) {
 	})
 
 	t.Run("guest may invoke only the permitted automation services", func(t *testing.T) {
+		harness.Scenario(t, "guest may invoke only the permitted automation services",
+			"each permitted automation listing returns 202 | the Superadmin-only listing returns 404 with an error envelope")
 		allowed := map[string]bool{}
 		for _, name := range servicesGuestServices {
 			allowed[name] = true
 		}
 		for _, name := range append(append([]string{}, servicesGuestServices...), "send-wa-link") {
+			criteria := "status is 202 because the guest may invoke the listing"
+			if !allowed[name] {
+				criteria = "status is 404 with an error envelope because the guest may not invoke the listing"
+			}
+			harness.Scenario(t, name, criteria)
 			app.Webhooks.Reset()
 			status, _, body := guest.Do(http.MethodPost, fmt.Sprintf(servicesInvokePath, name), []byte(`{}`))
 			if allowed[name] {

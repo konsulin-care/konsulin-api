@@ -181,6 +181,10 @@ func incomingTaskIDs(t *testing.T, body any) []string {
 func TestReferralWorkflowContract(t *testing.T) {
 	t.Parallel()
 
+	harness.Scenario(t,
+		"a Clinic Admin sends a referral, the inbox lists incoming Tasks, and authorized roles confirm and reject them",
+		"send answers 202 and records exactly one outgoing referral with its patient, recipient, purpose and ServiceRequest | receive answers 202 and records exactly one inbound referral with its ticket and envelope | the inbox lists the requested and received Tasks | confirm answers 200 with the confirmed ServiceRequest id | reject answers 200 with the Task id | decided referrals leave the inbox")
+
 	workflow := newReferralWorkflow(map[string]string{
 		referralTaskOne: "requested", referralTaskTwo: "requested",
 	})
@@ -238,6 +242,10 @@ func TestReferralWorkflowContract(t *testing.T) {
 func TestReferralRejections(t *testing.T) {
 	t.Parallel()
 
+	harness.Scenario(t,
+		"an invalid state transition and an unknown referral id are rejected without changing any Task",
+		"every rejected transition returns a non-200 error envelope | no decided or unknown task appears in the inbox")
+
 	workflow := newReferralWorkflow(map[string]string{
 		referralTaskAccepted: "accepted", referralTaskRejected: "rejected",
 	})
@@ -257,6 +265,8 @@ func TestReferralRejections(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			harness.Scenario(t, tt.name,
+				"the transition is rejected with an error envelope and a non-200 status")
 			status, _, body := app.As(identity).Do(http.MethodPost, tt.path, tt.body)
 			assertErrorEnvelope(t, status, body)
 			assert.NotEqual(t, http.StatusOK, status, "%s must be rejected", tt.name)
@@ -273,6 +283,10 @@ func TestReferralRejections(t *testing.T) {
 func TestReferralRoleWithoutPolicyDenied(t *testing.T) {
 	t.Parallel()
 
+	harness.Scenario(t,
+		"a role with no referral policy entry is denied on every session route and never reaches the usecase",
+		"every route returns 403 with an error envelope | no referral is sent or received")
+
 	workflow := newReferralWorkflow(map[string]string{referralTaskOne: "requested"})
 	app := newReferralApp(t, workflow)
 
@@ -287,6 +301,8 @@ func TestReferralRoleWithoutPolicyDenied(t *testing.T) {
 	}
 	for _, route := range routes {
 		t.Run(route.name, func(t *testing.T) {
+			harness.Scenario(t, route.name,
+				"the route returns 403 with an error envelope for the role without the policy entry")
 			status, _, body := app.As(constvars.KonsulinRolePatient).Do(route.method, route.path, route.body)
 			require.Equal(t, http.StatusForbidden, status,
 				"%s must be forbidden for a role without the policy entry, body: %v", route.name, body)

@@ -207,6 +207,10 @@ func newHooksApp(t *testing.T) (*harness.App, *servicesRequests, *hookSignatureC
 // reaches the gateway's forward path. The fail-closed wildcard alias answers
 // 404 for every unmapped service name.
 func TestHookAliasesVerifySignedPayloads(t *testing.T) {
+	harness.Scenario(t,
+		"the /hook aliases verify signed payloads: the async interpret alias accepts a valid signature, the inline modify-profile alias opens its reply, and a tampered signature is rejected without forwarding",
+		"a valid signature is accepted and forwarded exactly once | the inline reply is returned inline | a tampered signature is rejected and never reaches the forward path | the unmapped hook service fails closed with 404 and never reaches the gateway")
+
 	app, _, hooks := newHooksApp(t)
 	guest := app.As()
 
@@ -238,6 +242,11 @@ func TestHookAliasesVerifySignedPayloads(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
+		criteria := fmt.Sprintf("status is %d | the gateway is reached once and sees a verdict matching the request | forwarded %d time(s)", tt.want, tt.forwarded)
+		if tt.want == hooksRejectedStatus {
+			criteria = fmt.Sprintf("the request fails closed with a 4xx or 5xx error envelope | the gateway sees an invalid signature | forwarded %d time(s)", tt.forwarded)
+		}
+		harness.Scenario(t, tt.name, criteria)
 		hooks.Reset()
 		status, _, body := guest.Do(http.MethodPost, tt.path, tt.body)
 		if tt.want == hooksRejectedStatus {
@@ -256,6 +265,8 @@ func TestHookAliasesVerifySignedPayloads(t *testing.T) {
 	}
 
 	t.Run("unmapped hook service fails closed", func(t *testing.T) {
+		harness.Scenario(t, "unmapped hook service fails closed",
+			"status is 404 with an error envelope | the gateway is never reached")
 		hooks.Reset()
 		status, _, body := guest.Do(http.MethodPost,
 			fmt.Sprintf(hooksUnknownPath, "notification-service"), hooksSignedBody(t, `{}`, hooksSigningKey))
@@ -270,6 +281,10 @@ func TestHookAliasesVerifySignedPayloads(t *testing.T) {
 // returns the stored result for a known id owned by the caller and the
 // fail-closed 404 for an unknown id.
 func TestServiceRequestResultReadback(t *testing.T) {
+	harness.Scenario(t,
+		"GET /api/v1/service-request/{id}/result returns the stored result for a known id owned by the caller and the fail-closed 404 for an unknown id",
+		"a known id returns 200 with its stored status and result | an unknown id returns 404 with an error envelope")
+
 	app, requests, _ := newHooksApp(t)
 	guest := app.As()
 
