@@ -63,11 +63,11 @@ run = 'go test -race $(go list ./... | grep -v -e /test/api -e /internal/testkit
 
 [tasks."test:api"]
 description = "API scenario suites (no Docker)"
-run = 'go test -race -shuffle=on -count=1 ./test/api/... ./internal/testkit/...'
+run = 'go test -race -v -shuffle=on -count=1 ./test/api/... ./internal/testkit/...'
 
 [tasks."test:e2e"]
 description = "Live journeys on testcontainers (needs Docker; CI PR check)"
-run = 'go -C test/e2e test -count=1 -timeout 20m ./...'
+run = 'go -C test/e2e test -v -count=1 -timeout 20m ./...'
 
 [tasks.vuln]
 description = "govulncheck via go.mod tool"
