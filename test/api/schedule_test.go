@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -40,6 +41,9 @@ const (
 // TestScheduleUnavailableContract asserts POST /schedule/unavailable creates
 // unavailable slots, rejects overlapping and past windows, and enforces scope.
 func TestScheduleUnavailableContract(t *testing.T) {
+	harness.Scenario(t,
+		"POST /schedule/unavailable creates unavailable slots, rejects overlapping and past windows, and enforces scope",
+		"creation returns 201 with one transaction bundle that deletes, creates and updates | scope denials return 403 without writes | past, inverted and overlapping windows are rejected without writes")
 	if os.Getenv(scheduleUnavailableIsolatedEnv) == "1" {
 		runScheduleUnavailableScenario(t)
 		return
@@ -62,6 +66,9 @@ func runScheduleUnavailableScenario(t *testing.T) {
 	)
 
 	t.Run("creates unavailable slots through one transaction", func(t *testing.T) {
+		harness.Scenario(t,
+			"creates unavailable slots through one transaction",
+			"status is 201 with success=true | exactly one transaction bundle deletes the free slot, creates a busy-unavailable slot for the all-day window and updates the role notAvailable")
 		app.Blaze.ResetRequests()
 		app.Blaze.Fail("/fhir/Slot", http.StatusOK, scheduleSearchBundle(
 			scheduleSlot(scheduleFreeSlotID, "free", "2030-07-15T09:00:00+07:00", "2030-07-15T10:00:00+07:00"),
@@ -106,6 +113,11 @@ func runScheduleUnavailableScenario(t *testing.T) {
 	}
 	for _, scope := range scopes {
 		t.Run(scope.name, func(t *testing.T) {
+			criteria := fmt.Sprintf("status is %d", scope.status)
+			if scope.status == http.StatusForbidden {
+				criteria += " with an error envelope | no transaction is posted to Blaze"
+			}
+			harness.Scenario(t, scope.name, criteria)
 			app.Blaze.ResetRequests()
 			status, _, body := app.As(scope.identity).Do(
 				http.MethodPost, scheduleUnavailablePath,
@@ -120,6 +132,9 @@ func runScheduleUnavailableScenario(t *testing.T) {
 	}
 
 	t.Run("past and inverted windows are rejected", func(t *testing.T) {
+		harness.Scenario(t,
+			"past and inverted windows are rejected",
+			"status is 400 with an error envelope | no transaction is posted to Blaze")
 		app.Blaze.ResetRequests()
 		status, _, body := app.As(constvars.KonsulinRolePractitioner).Do(
 			http.MethodPost, scheduleUnavailablePath,
@@ -132,6 +147,9 @@ func runScheduleUnavailableScenario(t *testing.T) {
 	})
 
 	t.Run("overlapping booked windows are rejected", func(t *testing.T) {
+		harness.Scenario(t,
+			"overlapping booked windows are rejected",
+			"status is 409 with an error envelope | no transaction is posted to Blaze")
 		app.Blaze.ResetRequests()
 		app.Blaze.Fail("/fhir/Slot", http.StatusOK, scheduleSearchBundle(
 			scheduleSlot(scheduleBusySlotID, "busy", scheduleWindowStart, scheduleWindowEnd),

@@ -37,11 +37,20 @@ const (
 // a mid-batch upstream failure and an unauthenticated purge. Each scenario runs
 // in a child process so the process-wide purge client binds to its own Blaze.
 func TestPrivacyPurge(t *testing.T) {
+	harness.Scenario(t,
+		"paging and shell stripping, cross-patient isolation, a mid-batch upstream failure and an unauthenticated purge",
+		"150 owned resources are deleted in two pages with the Patient stripped to a shell | another patient's resources survive | a mid-batch failure is reported without stripping the Patient | an unauthenticated purge is rejected without touching Blaze")
 	scenarios := map[string]func(*testing.T){
 		"success":         privacyPurgeSuccessScenario,
 		"isolation":       privacyPurgeIsolationScenario,
 		"failure":         privacyPurgeFailureScenario,
 		"unauthenticated": privacyPurgeUnauthenticatedScenario,
+	}
+	criteria := map[string]string{
+		"success":         "status is 200 with success=true | 150 owned resources are deleted in batches of 100 and 50, following _offset=100 | no other-patient resource is deleted | the Patient shell is inactive without PII",
+		"isolation":       "status is 200 | no owned resource is deleted | another patient's three Observations survive",
+		"failure":         "status is 500 with an error envelope | two delete batches are attempted | the Patient is not stripped to a shell",
+		"unauthenticated": "status is 401 or 403 with an error envelope | no request reaches Blaze",
 	}
 	if name := os.Getenv(privacyPurgeScenarioEnv); name != "" {
 		scenario, ok := scenarios[name]
@@ -53,6 +62,7 @@ func TestPrivacyPurge(t *testing.T) {
 	for name := range scenarios {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			harness.Scenario(t, name, criteria[name])
 			cmd := exec.Command(os.Args[0], "-test.run=^TestPrivacyPurge$")
 			cmd.Env = append(os.Environ(), privacyPurgeScenarioEnv+"="+name)
 			out, err := cmd.CombinedOutput()

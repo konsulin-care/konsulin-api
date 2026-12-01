@@ -47,6 +47,9 @@ var paymentIDs = []string{"slot-1", "role-1", "patient-1", "invoice-1", "service
 // one transaction bundle. The route sits behind RequireGateway, so a disabled
 // gateway answers 503 before the handler runs.
 func TestPaymentSettlementContract(t *testing.T) {
+	harness.Scenario(t,
+		"the settlement side effects of the payment controller and usecase",
+		"a signed PAID event updates the Slot via one transaction PUT | EXPIRED releases the reservation | CANCELED rolls back Slot, Invoice and Appointment in one bundle | a disabled gateway answers 503 before the handler without writing to Blaze")
 	if os.Getenv(paymentSettlementIsolatedEnv) == "1" {
 		runPaymentSettlementScenario(t)
 		return
@@ -69,21 +72,25 @@ func runPaymentSettlementScenario(t *testing.T) {
 	tests := []struct {
 		name      string
 		status    string
+		criteria  string
 		wantCalls map[string]string
 	}{
 		{
 			name:      "paid settlement updates the slot with a transaction PUT",
 			status:    "PAID",
+			criteria:  "status is 200 and one transaction PUTs Slot slot-1 with status busy",
 			wantCalls: map[string]string{"Slot/" + paymentIDs[0]: http.MethodPut},
 		},
 		{
 			name:      "expired settlement releases the reservation",
 			status:    "EXPIRED",
+			criteria:  "status is 200 and one transaction DELETEs the reserved Slot slot-1",
 			wantCalls: map[string]string{"Slot/" + paymentIDs[0]: http.MethodDelete},
 		},
 		{
-			name:   "failed payment creation rolls back slot, invoice and appointment",
-			status: "CANCELED",
+			name:     "failed payment creation rolls back slot, invoice and appointment",
+			status:   "CANCELED",
+			criteria: "status is 200 and one transaction DELETEs Slot slot-1, Invoice invoice-1 and Appointment appointment-1",
 			wantCalls: map[string]string{
 				"Slot/" + paymentIDs[0]:        http.MethodDelete,
 				"Invoice/" + paymentIDs[3]:     http.MethodDelete,
@@ -94,6 +101,7 @@ func runPaymentSettlementScenario(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			harness.Scenario(t, tt.name, tt.criteria)
 			env.app.Blaze.ResetRequests()
 			status, raw := paymentPostSettlement(t, server, env, tt.status)
 			require.Equal(t, http.StatusOK, status, "signed settlement must be accepted, body: %s", raw)
@@ -112,6 +120,9 @@ func runPaymentSettlementScenario(t *testing.T) {
 	}
 
 	t.Run("settlement stays behind RequireGateway", func(t *testing.T) {
+		harness.Scenario(t,
+			"settlement stays behind RequireGateway",
+			"status is 503 when the gateway is disabled | no transaction is posted to Blaze")
 		env.app.Gateway.EnabledValue = false
 		env.app.Blaze.ResetRequests()
 		status, raw := paymentPostSettlement(t, server, env, "PAID")

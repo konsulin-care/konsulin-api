@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -83,6 +84,9 @@ func doRateLimitRequest(app *harness.App, path, remoteAddr, apiKey string) rateL
 // limiter's Too Many Requests body and a Retry-After hint.
 func TestNormalRateLimiterRejectsAfterConfiguredCount(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"the normal limiter allows exactly App.MaxRequests requests per key",
+		fmt.Sprintf("the first %d requests per client IP return 200 | the next request returns 429 with a Retry-After hint and body %q", rateLimitNormalMax, rateLimitPlainBody))
 
 	app := newRateLimitApp(t, rateLimitNormalMax, rateLimitAPIKeyMax)
 
@@ -104,6 +108,9 @@ func TestNormalRateLimiterRejectsAfterConfiguredCount(t *testing.T) {
 // per-IP budget.
 func TestAPIKeyRequestsUseOwnLimiterBudget(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"API-key traffic draws from App.SuperadminAPIKeyRateLimit rather than the normal budget",
+		fmt.Sprintf("exactly %d API-key requests return 200 then the next returns 429 with Retry-After | the normal per-IP budget still blocks after App.MaxRequests", rateLimitAPIKeyMax))
 
 	const normalMax = 1
 	app := newRateLimitApp(t, normalMax, rateLimitAPIKeyMax)
@@ -135,6 +142,9 @@ func TestAPIKeyRequestsUseOwnLimiterBudget(t *testing.T) {
 // exhausted address is blocked while a different address keeps a fresh budget.
 func TestRateLimitsArePerClientIP(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"the limits are keyed by client IP",
+		"an exhausted client IP is blocked while a different address keeps a fresh budget")
 
 	tests := []struct {
 		name   string
@@ -149,6 +159,8 @@ func TestRateLimitsArePerClientIP(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			harness.Scenario(t, tt.name,
+				fmt.Sprintf("the first %d request from a client IP returns 200 and the next returns 429 | a different client IP keeps a fresh budget", tt.limit))
 			app := newRateLimitApp(t, tt.limit, tt.limit)
 			apiKey := ""
 			if tt.apiKey {
