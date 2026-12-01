@@ -172,6 +172,9 @@ func isRequestFile(path string) bool {
 // request maps back to a registered route or the FHIR mount.
 func TestRouterRoutesHaveOneContract(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"the registered /api/v1 and /health route surface and the docs/api contract tree describe the same routes",
+		"every /api/v1 and /health route has exactly one docs/api request file | every documented request maps back to a registered route or the FHIR mount")
 
 	app := harness.NewApp(t)
 	routes := walkRoutes(t, app.Router)
@@ -237,6 +240,9 @@ func TestRouterRoutesHaveOneContract(t *testing.T) {
 // runtime scripts, assertions or tests.
 func TestContractsDeclareNoRuntime(t *testing.T) {
 	t.Parallel()
+	harness.Scenario(t,
+		"the docs/api contract tree is declarative",
+		"no docs/api request file declares runtime scripts, assertions or tests")
 
 	root := filepath.Join(repoRoot(t), docsDir)
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
