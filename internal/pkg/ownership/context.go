@@ -20,6 +20,12 @@ type OwnershipContext struct {
 	PatientIDs            map[string]struct{}
 	PractitionerIDs       map[string]struct{}
 	PractitionerRoleIDs   map[string]struct{}
+	// ResearcherRoles maps the caller's active researcher PractitionerRole ids
+	// to the Organization id the role belongs to (empty when unset). It is
+	// deliberately separate from PractitionerRoleIDs: researcher roles gate
+	// ResearchStudy writes and the research databank export, they never widen
+	// generic PractitionerRole read ownership.
+	ResearcherRoles map[string]string
 	// PractitionerRoleCodings holds "system|code" pairs, e.g.
 	// "http://terminology.hl7.org/CodeSystem/practitioner-role|researcher".
 	PractitionerRoleCodings map[string]struct{}
@@ -32,6 +38,7 @@ func NewContext() *OwnershipContext {
 		PatientIDs:              map[string]struct{}{},
 		PractitionerIDs:         map[string]struct{}{},
 		PractitionerRoleIDs:     map[string]struct{}{},
+		ResearcherRoles:         map[string]string{},
 		PractitionerRoleCodings: map[string]struct{}{},
 		PersonIDs:               map[string]struct{}{},
 	}
@@ -63,6 +70,26 @@ func (oc *OwnershipContext) AddPersonID(id string) {
 	if id != "" {
 		oc.PersonIDs[id] = struct{}{}
 	}
+}
+
+// AddResearcherRole records one of the caller's active researcher
+// PractitionerRoles together with the Organization id it belongs to.
+// Parameters: id is the PractitionerRole id; orgID is the bare Organization id
+// ("" when the role names no organization).
+func (oc *OwnershipContext) AddResearcherRole(id, orgID string) {
+	if id == "" {
+		return
+	}
+	oc.ResearcherRoles[id] = orgID
+}
+
+// HoldsResearcherRole reports whether the caller holds the given researcher
+// PractitionerRole.
+// Parameters: id is the PractitionerRole id.
+// Returns: true when the role is one of the caller's active researcher roles.
+func (oc *OwnershipContext) HoldsResearcherRole(id string) bool {
+	_, ok := oc.ResearcherRoles[id]
+	return ok
 }
 
 // AddCoding records a practitioner-role coding the caller holds as a
