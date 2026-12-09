@@ -234,11 +234,18 @@ func (m *Middlewares) filterFHIRResponse(ctx context.Context, resp *http.Respons
 		mutated = true
 	}
 
-	if rMethod := resp.Request.Method; rMethod == http.MethodGet && fhirID != "" {
-		var ownershipErr error
-		bodyAfterFilters, mutated, ownershipErr = m.applyOwnershipFilter(ctx, bodyAfterFilters, roles, fhirRole, fhirID)
-		if ownershipErr != nil {
-			return nil, "", false, ownershipErr
+	if rMethod := resp.Request.Method; rMethod == http.MethodGet {
+		oc := m.buildOwnershipContext(ctx, roles, fhirRole, fhirID)
+		if fhirID != "" {
+			var ownershipErr error
+			bodyAfterFilters, mutated, ownershipErr = m.applyOwnershipFilter(bodyAfterFilters, oc)
+			if ownershipErr != nil {
+				return nil, "", false, ownershipErr
+			}
+		}
+		if projected, projectedChanged := applyPublicFieldProjection(bodyAfterFilters, oc); projectedChanged {
+			bodyAfterFilters = projected
+			mutated = true
 		}
 	}
 
@@ -348,10 +355,11 @@ func stripSingleCommunication(raw json.RawMessage) ([]byte, bool) {
 	return res, true
 }
 
-// applyOwnershipFilter handles bundle and single-resource ownership filtering.
-func (m *Middlewares) applyOwnershipFilter(ctx context.Context, body []byte, roles []string, fhirRole, fhirID string) ([]byte, bool, error) {
+// applyOwnershipFilter handles bundle and single-resource ownership filtering
+// using the ownership context already built for the request.
+func (m *Middlewares) applyOwnershipFilter(body []byte, oc *ownership.OwnershipContext) ([]byte, bool, error) {
 	if bundle, isBundle, _ := decodeBundle(body); isBundle {
-		removed := m.applyOwnershipFilterToBundle(ctx, bundle, roles, fhirRole, fhirID)
+		removed := m.applyOwnershipFilterToBundle(bundle, oc)
 		if removed > 0 {
 			if bundle.Total != nil {
 				v := len(bundle.Entry)
@@ -363,7 +371,7 @@ func (m *Middlewares) applyOwnershipFilter(ctx context.Context, body []byte, rol
 		return body, false, nil
 	}
 
-	filteredBody, allowed, ferr := m.filterSingleResourceByOwnership(ctx, body, roles, fhirRole, fhirID)
+	filteredBody, allowed, ferr := m.filterSingleResourceByOwnership(body, oc)
 	if ferr != nil {
 		return nil, false, exceptions.ErrServerProcess(ferr)
 	}
@@ -807,18 +815,15 @@ type bundleEntryInfo struct {
 }
 
 func (m *Middlewares) applyOwnershipFilterToBundle(
-	ctx context.Context,
 	bundle *Bundle,
-	roles []string,
-	fhirRole, fhirID string,
+	oc *ownership.OwnershipContext,
 ) int {
-	oc := m.buildOwnershipContext(ctx, roles, fhirRole, fhirID)
-	infos, allowedRefs := m.evaluateBundleOwnership(ctx, bundle, oc)
+	infos, allowedRefs := m.evaluateBundleOwnership(bundle, oc)
 	return filterBundleEntries(bundle, infos, allowedRefs, oc, m.Log)
 }
 
 // evaluateBundleOwnership determines direct ownership for each bundle entry and collects allowed refs.
-func (m *Middlewares) evaluateBundleOwnership(_ context.Context, bundle *Bundle, oc *ownership.OwnershipContext) ([]bundleEntryInfo, map[string]struct{}) {
+func (m *Middlewares) evaluateBundleOwnership(bundle *Bundle, oc *ownership.OwnershipContext) ([]bundleEntryInfo, map[string]struct{}) {
 	infos := make([]bundleEntryInfo, len(bundle.Entry))
 	allowedRefs := make(map[string]struct{})
 
@@ -885,18 +890,9 @@ func filterBundleEntries(bundle *Bundle, infos []bundleEntryInfo, allowedRefs ma
 //   - allowed: whether the caller is allowed to see this resource
 //   - err: real errors; (nil, false, nil) means "not owned"
 func (m *Middlewares) filterSingleResourceByOwnership(
-	ctx context.Context,
 	body []byte,
-	roles []string,
-	fhirRole, fhirID string,
+	oc *ownership.OwnershipContext,
 ) ([]byte, bool, error) {
-	// Only filter when we have a resolved FHIR identity.
-	if fhirRole == "" {
-		return body, true, nil
-	}
-
-	oc := m.buildOwnershipContext(ctx, roles, fhirRole, fhirID)
-
 	var env struct {
 		ResourceType string `json:"resourceType"`
 		ID           string `json:"id,omitempty"`

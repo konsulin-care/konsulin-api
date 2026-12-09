@@ -350,7 +350,8 @@ func TestApplyOwnershipFilterToBundle_ReferencedStrangerDroppedStrict(t *testing
 		},
 	}
 
-	removed := mw.applyOwnershipFilterToBundle(ctx, bundle, []string{constvars.KonsulinRolePractitioner}, constvars.KonsulinRolePractitioner, "prac-1")
+	removed := mw.applyOwnershipFilterToBundle(bundle,
+		mw.buildOwnershipContext(ctx, []string{constvars.KonsulinRolePractitioner}, constvars.KonsulinRolePractitioner, "prac-1"))
 
 	assert.Equal(t, 1, removed)
 	ids := bundleEntryIDs(t, bundle)
@@ -377,7 +378,8 @@ func TestApplyOwnershipFilterToBundle_PublicReferencedKept(t *testing.T) {
 		},
 	}
 
-	removed := mw.applyOwnershipFilterToBundle(ctx, bundle, []string{constvars.KonsulinRolePractitioner}, constvars.KonsulinRolePractitioner, "prac-1")
+	removed := mw.applyOwnershipFilterToBundle(bundle,
+		mw.buildOwnershipContext(ctx, []string{constvars.KonsulinRolePractitioner}, constvars.KonsulinRolePractitioner, "prac-1"))
 
 	assert.Equal(t, 0, removed)
 	ids := bundleEntryIDs(t, bundle)
@@ -404,7 +406,8 @@ func TestApplyOwnershipFilterToBundle_ResearcherCollectsNoReferencedKeep(t *test
 		},
 	}
 
-	removed := mw.applyOwnershipFilterToBundle(ctx, bundle, []string{constvars.KonsulinRoleResearcher}, constvars.KonsulinRolePractitioner, "prac-1")
+	removed := mw.applyOwnershipFilterToBundle(bundle,
+		mw.buildOwnershipContext(ctx, []string{constvars.KonsulinRoleResearcher}, constvars.KonsulinRolePractitioner, "prac-1"))
 
 	assert.Equal(t, 1, removed)
 	ids := bundleEntryIDs(t, bundle)

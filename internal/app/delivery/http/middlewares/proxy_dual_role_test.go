@@ -130,7 +130,8 @@ func TestFilterSingleResourceByOwnership_DualRoleActivePractitionerReadsOwnPatie
 	body := []byte(`{"resourceType":"Patient","id":"pat-1"}`)
 	roles := []string{constvars.KonsulinRolePatient, constvars.KonsulinRolePractitioner}
 
-	filtered, allowed, err := mw.filterSingleResourceByOwnership(ctx, body, roles, constvars.KonsulinRolePractitioner, "prac-1")
+	filtered, allowed, err := mw.filterSingleResourceByOwnership(body,
+		mw.buildOwnershipContext(ctx, roles, constvars.KonsulinRolePractitioner, "prac-1"))
 
 	assert.NoError(t, err)
 	assert.True(t, allowed)
@@ -149,7 +150,8 @@ func TestFilterSingleResourceByOwnership_DualRoleActivePractitionerDeniedOtherPa
 	body := []byte(`{"resourceType":"Patient","id":"other-pat"}`)
 	roles := []string{constvars.KonsulinRolePatient, constvars.KonsulinRolePractitioner}
 
-	_, allowed, err := mw.filterSingleResourceByOwnership(ctx, body, roles, constvars.KonsulinRolePractitioner, "prac-1")
+	_, allowed, err := mw.filterSingleResourceByOwnership(body,
+		mw.buildOwnershipContext(ctx, roles, constvars.KonsulinRolePractitioner, "prac-1"))
 
 	assert.NoError(t, err)
 	assert.False(t, allowed)
@@ -166,7 +168,8 @@ func TestFilterSingleResourceByOwnership_DualRoleActivePatientReadsOwnPractition
 	body := []byte(`{"resourceType":"Practitioner","id":"prac-1"}`)
 	roles := []string{constvars.KonsulinRolePatient, constvars.KonsulinRolePractitioner}
 
-	filtered, allowed, err := mw.filterSingleResourceByOwnership(ctx, body, roles, constvars.KonsulinRolePatient, "pat-1")
+	filtered, allowed, err := mw.filterSingleResourceByOwnership(body,
+		mw.buildOwnershipContext(ctx, roles, constvars.KonsulinRolePatient, "pat-1"))
 
 	assert.NoError(t, err)
 	assert.True(t, allowed)
