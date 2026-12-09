@@ -543,10 +543,11 @@ func checkSingle(ctx context.Context, e *casbin.SyncedEnforcer, req rbacRequest,
 }
 
 // isPublicRule reports whether the ownership spec classifies the resource type
-// as public (readable by any caller without ownership proof).
+// as public-read (a public catalog resource or a field-reduced directory), so a
+// GET bypasses the per-resource RBAC row the same way public reads do.
 func isPublicRule(resourceType string) bool {
 	rule, ok := ownership.Rule(resourceType)
-	return ok && rule.Scope == ownership.ScopePublic
+	return ok && (rule.Scope == ownership.ScopePublic || rule.Scope == ownership.ScopeDirectory)
 }
 
 // checkScopedEntryRead enforces that entry-level QuestionnaireResponse /

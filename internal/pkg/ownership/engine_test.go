@@ -120,10 +120,23 @@ func TestOwnedBy_PractitionerOwnsViaActor(t *testing.T) {
 	assertOwned(t, `{"resourceType":"Encounter","id":"e-2","practitioner":[{"reference":"Practitioner/prac-2"}]}`, constvars.ResourceEncounter, oc, false)
 }
 
-func TestOwnedBy_PractitionerOwnsOwnResourceByID(t *testing.T) {
+func TestOwnedBy_PractitionerDirectoryRead(t *testing.T) {
 	oc := practitionerOC("prac-1")
 	assertOwned(t, `{"resourceType":"Practitioner","id":"prac-1"}`, constvars.ResourcePractitioner, oc, true)
-	assertOwned(t, `{"resourceType":"Practitioner","id":"prac-2"}`, constvars.ResourcePractitioner, oc, false)
+	assertOwned(t, `{"resourceType":"Practitioner","id":"prac-2"}`, constvars.ResourcePractitioner, oc, true)
+	assert.True(t, HoldsFullRead([]byte(`{"resourceType":"Practitioner","id":"prac-1"}`), constvars.ResourcePractitioner, oc), "the owner keeps full fields")
+	assert.False(t, HoldsFullRead([]byte(`{"resourceType":"Practitioner","id":"prac-2"}`), constvars.ResourcePractitioner, oc), "another practitioner gets public fields")
+}
+
+func TestPractitionerRule_Directory(t *testing.T) {
+	rule, ok := Rule(constvars.ResourcePractitioner)
+	if !assert.True(t, ok, "Practitioner must have an ownership rule") {
+		return
+	}
+	assert.Equal(t, ScopeDirectory, rule.Scope, "Practitioner is a public directory")
+	assert.NotEmpty(t, rule.PublicFields, "the directory declares public fields")
+	assert.NotEmpty(t, rule.WriteRefs, "writes keep their ownership proof")
+	assert.Contains(t, rule.CodeAllow, CodingClinicAdmin, "Clinic Admin keeps full directory access")
 }
 
 func TestOwnedBy_PractitionerOwnsViaPractitionerRoleID(t *testing.T) {

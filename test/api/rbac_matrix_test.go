@@ -218,7 +218,7 @@ func matrixAllows(allowed map[string]struct{}, role, method, path, resource stri
 		return false
 	}
 	rule, ok := ownership.Rule(resource)
-	return ok && rule.Scope == ownership.ScopePublic
+	return ok && (rule.Scope == ownership.ScopePublic || rule.Scope == ownership.ScopeDirectory)
 }
 
 // matrixTarget builds a request target that satisfies the ownership engine for

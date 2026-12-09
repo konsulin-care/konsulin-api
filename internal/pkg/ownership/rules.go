@@ -343,7 +343,7 @@ var Rules = map[string]ResourceRule{
 	// ----------------------------------------------------------- Practitioner
 	constvars.ResourcePractitioner: {
 		ResourceType: constvars.ResourcePractitioner,
-		Scope:        ScopePractitioner,
+		Scope:        ScopeDirectory,
 		Refs:         []Ref{idRef(constvars.ResourcePractitioner)},
 		// Clinic admins manage practitioners; they may read any Practitioner.
 		CodeAllow:    []string{CodingClinicAdmin},

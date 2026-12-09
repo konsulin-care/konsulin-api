@@ -35,6 +35,9 @@ func OwnedBy(raw []byte, resourceType string, oc *OwnershipContext) (bool, error
 	if rule.Scope == ScopePublic {
 		return true, nil
 	}
+	if rule.Scope == ScopeDirectory {
+		return true, nil
+	}
 	if rule.Scope == ScopeInternal {
 		return false, nil
 	}
