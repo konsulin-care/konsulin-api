@@ -117,6 +117,9 @@ func (s *Store) search(resourceType string, query url.Values) []map[string]any {
 func matches(data map[string]any, query url.Values) bool {
 	for key, values := range query {
 		field := data[key]
+		if strings.HasPrefix(key, "_include") || strings.HasPrefix(key, "_revinclude") {
+			continue
+		}
 		if key == "_id" {
 			field = data["id"]
 		} else if control[key] {
@@ -212,6 +215,7 @@ func (s *Server) searchBundle(resourceType string, query url.Values) map[string]
 			"search":   map[string]any{"mode": "match"},
 		})
 	}
+	entries = append(entries, s.includeEntries(page, query)...)
 	bundle["entry"] = entries
 	return bundle
 }
