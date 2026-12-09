@@ -3,6 +3,7 @@ package middlewares
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
+	"github.com/konsulin-care/konsulin-api/internal/app/services/fhir_spark/resources"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/exceptions"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_dto"
@@ -430,6 +432,15 @@ type rbacClients struct {
 	practitionerRole      contracts.PractitionerRoleFhirClient
 	schedule              contracts.ScheduleFhirClient
 	questionnaireResponse contracts.QuestionnaireResponseFhirClient
+	// researchStudy reads raw ResearchStudy resources for the write rules. It
+	// is nil when the middleware has no FHIR configuration; callers fail closed.
+	researchStudy researchStudyFinder
+}
+
+// researchStudyFinder reads raw FHIR resources by search. It mirrors the
+// generic resource client's search signature so tests can substitute a fake.
+type researchStudyFinder interface {
+	Search(ctx context.Context, resourceType string, params url.Values) ([]json.RawMessage, error)
 }
 
 // rbacRequest bundles the request data needed for RBAC and ownership checks.
@@ -458,13 +469,17 @@ func (r rbacRequest) fhirIDForRole(role string) string {
 
 // rbacClients returns the middleware's FHIR clients bundled for RBAC checks.
 func (m *Middlewares) rbacClients() rbacClients {
-	return rbacClients{
+	clients := rbacClients{
 		patient:               m.PatientFhirClient,
 		practitioner:          m.PractitionerFhirClient,
 		practitionerRole:      m.PractitionerRoleFhirClient,
 		schedule:              m.ScheduleFhirClient,
 		questionnaireResponse: m.QuestionnaireResponseFhirClient,
 	}
+	if m.InternalConfig != nil {
+		clients.researchStudy = resources.New(m.InternalConfig.FHIR.BaseUrl, m.Log)
+	}
+	return clients
 }
 
 func scanBundle(ctx context.Context, e *casbin.SyncedEnforcer, raw []byte, roles []string, uid string, fhirIDsByRole map[string]string, clients rbacClients) error {

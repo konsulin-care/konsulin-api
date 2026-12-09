@@ -197,13 +197,14 @@ func runMatrix(t *testing.T, app *harness.App, identity matrixIdentity, allowed 
 
 // ownershipGatedWrite reports whether the ownership engine denies a write the
 // policy allows because the request cannot prove the study's principal
-// investigator. The matrix sends body-less writes, so a Researcher create of a
-// ResearchStudy is rejected before the request reaches Blaze.
+// investigator. The matrix sends body-less writes and updates without a study
+// id, so a Researcher create or update of a ResearchStudy is rejected before the
+// request reaches Blaze.
 // Parameters: role is the Casbin role; resource the FHIR resource; method the verb.
 // Returns: true for the ownership-gated ResearchStudy writes.
 func ownershipGatedWrite(role, resource, method string) bool {
 	return role == constvars.KonsulinRoleResearcher && resource == constvars.ResourceResearchStudy &&
-		method == http.MethodPost
+		(method == http.MethodPost || method == http.MethodPut)
 }
 
 // matrixAllows reports the expected decision: the policy row grants the role

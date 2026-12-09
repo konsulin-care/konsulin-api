@@ -105,7 +105,7 @@ func checkResearchStudyWrite(
 	if req.method == constvars.MethodPost {
 		return checkResearchStudyPost(ctx, req, oc, clients)
 	}
-	return nil
+	return checkResearchStudyPut(ctx, req, oc, clients)
 }
 
 // studyWriteContext builds the ownership context for a ResearchStudy write from
