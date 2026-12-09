@@ -347,6 +347,7 @@ var Rules = map[string]ResourceRule{
 		Refs:         []Ref{idRef(constvars.ResourcePractitioner)},
 		// Clinic admins manage practitioners; they may read any Practitioner.
 		CodeAllow:    []string{CodingClinicAdmin},
+		PublicFields: practitionerPublicFields,
 		WriteRefs:    []Ref{idRef(constvars.ResourcePractitioner)},
 		SearchParams: []string{"_id"},
 	},

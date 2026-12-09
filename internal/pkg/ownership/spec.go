@@ -9,6 +9,9 @@ const (
 	// ScopePublic: readable by any caller without ownership proof (catalog and
 	// system resources). No Refs.
 	ScopePublic Scope = iota
+	// ScopeDirectory: readable by any caller as a public directory. Non-owners
+	// see only PublicFields; Refs and CodeAllow prove full-field access.
+	ScopeDirectory
 	// ScopePatient: owned by a patient identity via its reference elements.
 	ScopePatient
 	// ScopePractitioner: owned by a practitioner identity via its references.
@@ -64,6 +67,9 @@ type ResourceRule struct {
 	// RedactKeep lists fields kept when a non-owner read is redacted. Empty
 	// means no redaction.
 	RedactKeep []string
+	// PublicFields lists the fields a non-owner read keeps when the rule is a
+	// public directory (ScopeDirectory). Empty means no public projection.
+	PublicFields []string
 	// WriteRefs are the reference elements a write body must carry to prove
 	// ownership (e.g. Condition.subject must reference the caller's own
 	// Patient). Enforced by ValidateWriteBody.
