@@ -131,3 +131,29 @@ const (
 	FhirPractitionerRoleDisplayResearcher          = "Researcher"
 	FhirPractitionerRoleDisplayAdministrativeStaff = "Administrative healthcare staff"
 )
+
+// ResearchStudy party constants. Collaborators are carried in the FHIR R5
+// ResearchStudy.associatedParty extension (as defined by the FHIR R5
+// ResearchStudy structure), and mirrored into meta.tag so Blaze can index them.
+const (
+	// FhirResearchStudyAssociatedPartyExtensionURL is the root extension URL
+	// holding one entry per study party.
+	FhirResearchStudyAssociatedPartyExtensionURL = "http://hl7.org/fhir/5.0/StructureDefinition/extension-ResearchStudy.associatedParty"
+	// FhirResearchStudyPartyRoleSystem is the code system of the extension's
+	// role sub-extension.
+	FhirResearchStudyPartyRoleSystem = "http://hl7.org/fhir/research-study-party-role"
+	// FhirResearchStudyPartyRoleCollaborator is the role code marking a party
+	// as a study collaborator.
+	FhirResearchStudyPartyRoleCollaborator = "collaborator"
+
+	// FhirResearchStudyCollaboratorOrganizationTagSystem indexes a
+	// collaborating Organization (tag code = bare Organization id).
+	FhirResearchStudyCollaboratorOrganizationTagSystem = "http://konsulin.care/fhir/CodeSystem/research-collaborator-organization"
+	// FhirResearchStudyCollaboratorPractitionerRoleTagSystem indexes a
+	// collaborating PractitionerRole (tag code = bare PractitionerRole id).
+	FhirResearchStudyCollaboratorPractitionerRoleTagSystem = "http://konsulin.care/fhir/CodeSystem/research-collaborator-practitioner-role"
+	// FhirResearchRecruitedByOrganizationTagSystem tags a ResearchSubject (and
+	// every research QuestionnaireResponse) with the Organization id the
+	// participant was recruited through.
+	FhirResearchRecruitedByOrganizationTagSystem = "http://konsulin.care/fhir/CodeSystem/research-recruited-by-organization"
+)
