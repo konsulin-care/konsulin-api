@@ -255,7 +255,11 @@ func (m *Middlewares) filterFHIRResponse(ctx context.Context, resp *http.Respons
 	// fields. The decision is driven by the ownership engine (rule.RedactKeep).
 	if rMethod := resp.Request.Method; rMethod == http.MethodGet &&
 		shouldStripCommunicationFields(roles, fhirID, resp.Request.URL) {
-		bodyAfterFilters, mutated = stripCommunicationFields(bodyAfterFilters)
+		stripped, strippedChanged := stripCommunicationFields(bodyAfterFilters)
+		if strippedChanged {
+			bodyAfterFilters = stripped
+			mutated = true
+		}
 	}
 
 	return bodyAfterFilters, enc, mutated, nil
