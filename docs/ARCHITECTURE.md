@@ -72,6 +72,7 @@ maps and the scattered per-type switches in the auth/proxy middlewares.
 | Scope | Meaning |
 |---|---|
 | `Public` | Readable by any caller without ownership proof (catalog/system resources) |
+| `Directory` | Readable by any caller, but non-owners see only `PublicFields`; `Refs` and `CodeAllow` prove full-field access |
 | `Patient` | Owned by a patient identity via its reference elements |
 | `Practitioner` | Owned by a practitioner identity via its references |
 | `Person` | Owned by a Person identity (no session resolves to Person yet; reads fail closed) |
@@ -94,6 +95,8 @@ Each rule declares:
 - `PractitionerRoleCodings` — restrict the whole rule to callers holding a
   coding; `CodeAllow` permits non-owner reads (researcher Communications,
   clinic-admin Practitioner directory) subject to `RedactKeep` field reduction.
+- `PublicFields` — for a `Directory` rule, the fields a non-owner keeps.
+  `HoldsFullRead` uses `Refs` and `CodeAllow` to decide who sees full fields.
 - `WriteCheckerName` — named I/O write strategies (schedule, invoice, slot,
   questionnaire_response) preserved from the legacy per-type logic.
 - `Checker` — read-path strategies (invoice public-if-whitelisted-actors).
@@ -104,7 +107,8 @@ Each rule declares:
   completeness test fails on any type reachable via `rbac_policy.csv` without a
   rule.
 - **Reads** are filtered post-response (bundle entries, single resources,
-  Communication redaction); GET requests bypass pre-request ownership checks.
+  Communication redaction, Practitioner field projection); GET requests bypass
+  pre-request ownership checks.
 - **Writes** (POST/PUT bodies) are validated pre-request against `WriteRefs`,
   plus named body-only checkers. The write-validation matrix:
 
@@ -143,6 +147,16 @@ Each rule declares:
   search reads are fully public (patients look up which practitioner holds a
   role at a clinic). The rule's SearchParams scoping is latent — it is
   exercised only on the mutating path, which the policy does not grant.
+- **Practitioner is a public directory with a field-reduced representation**:
+  every role may read any Practitioner by id and via a
+  `_include=PractitionerRole:practitioner`. Non-owners receive only
+  `resourceType`, `id`, `meta`, `name`, `photo`, `gender`, `qualification` and
+  `communication`; the owner, Clinic Admin and Superadmin receive every field.
+  Projection runs for every GET, including Guest requests with no resolved
+  FHIR identity (`fhirID == ""`), because that path previously returned the
+  full included resource. Directory GETs bypass the per-resource Casbin row
+  the same way public reads do, so **no `rbac_policy.csv` change is needed**;
+  writes still use the existing rows and `WriteRefs`.
 - **Communication `subject.reference` grants the subject patient read
   ownership**: a referral or clinical note about a patient is readable by that
   patient even when they are neither sender nor recipient. Intended; writes
@@ -154,9 +168,11 @@ Each rule declares:
   referenced by a caller-owned resource survive only when `OwnedBy` confirms
   the caller owns them (fail-closed — unknown/internal types drop).
   Public-scope includes (PractitionerRole, Location, Organization) always
-  survive; a co-worker's scoped Practitioner resource referenced by an owned
-  Appointment is dropped. Ref collection runs only for genuine Practitioner
-  sessions (`HoldsPractitionerRole`), never for Researcher or Clinic Admin.
+  survive; a co-worker's scoped Patient resource referenced by an owned
+  Appointment is dropped. A co-worker's Practitioner survives as a directory
+  read and is projected to the public fields. Ref collection runs only for
+  genuine Practitioner sessions (`HoldsPractitionerRole`), never for Researcher
+  or Clinic Admin.
 - **Conformance**: a test asserts every Patient/Practitioner ref exists in the
   vendored FHIR R4 CompartmentDefinitions
   (`resources/fhir/CompartmentDefinition-{patient,practitioner}.json`), with a

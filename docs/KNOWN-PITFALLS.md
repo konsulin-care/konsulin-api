@@ -80,6 +80,28 @@ collaborator tags and research databank queries may be written:
   reference to a missing Organization is rejected, but a `meta.tag` code naming a
   missing id is accepted, so a stale tag is never caught by the server.
 
+## Shared BFF Cache vs Identity-Filtered FHIR Responses
+
+The sibling frontend BFF caches public-catalog GETs in `internal/proxycache` by
+path + query only; it does not include the caller identity in the key.
+
+- Before Practitioner projection, Guest requests skipped ownership filtering
+  because `filterFHIRResponse` only filtered when `fhirID != ""`. An
+  `_include=PractitionerRole:practitioner` therefore returned full Practitioner
+  resources (telecom, address, birthDate, identifier) to anonymous callers.
+- The shared BFF cache then served that guest-populated bundle to logged-in
+  patients for the same URL, which is why patients saw practitioner names and
+  private fields.
+- The backend now projects every non-owner Practitioner on every GET,
+  including Guest requests where the resolved `fhirID` is empty. Every cached
+  variant is therefore reduced to the public field set; owner, Clinic Admin and
+  Superadmin responses still carry full fields.
+- Remaining caveat: the BFF can serve a reduced cache entry to an owner for a
+  cacheable public-catalog URL. The backend itself returns full fields to that
+  owner, and a direct `GET /fhir/Practitioner/<id>` is not cacheable. The
+  companion BFF change is to cache anonymous requests only, or to add an
+  identity dimension to the cache key.
+
 ## Casbin Policy CSV Ordering
 
 Casbin evaluates policies in file order. If a deny rule exists but appears after an allow rule, the allow rule wins. Always order policies so that more specific rules come before general ones.
