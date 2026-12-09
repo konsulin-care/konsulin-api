@@ -57,6 +57,7 @@ in pre-push; it runs in the CI PR check and via `mise run test:e2e`.
 | Federation gateway | `gateway_gate_test.go`, `gateway_signature_test.go` | gateway guard on every route, signed callback acceptance and rejection, replay deduplication |
 | Hooks and services | `hooks_test.go`, `services_test.go` | signed hook aliases, service request result readback, service discovery and invocation |
 | Referrals, research, privacy | `referral_test.go`, `research_requests_test.go`, `research_exports_test.go`, `privacy_test.go` | referral workflow and rejections, research request and export contracts, privacy purge |
+| ResearchStudy write rules | `research_study_post_test.go`, `research_study_put_test.go` | principal-investigator POST/PUT rules, principal-investigator transfer rejection, collaborator tag/extension mismatch (422), superadmin bypass |
 | Schedule and payment | `schedule_test.go`, `payment_test.go` | unavailable schedule contract, payment settlement contract |
 | Rate limits and security | `ratelimit_test.go`, `security_test.go` | per-count, per-API-key and per-IP limits, no secrets in logs, metadata-only access logs, internals hidden in errors |
 | Live journeys | `test/e2e/journey_*_test.go`, `app_test.go` | magic link, anonymous claim, privacy purge, patient ownership, practitioner flow, superadmin invitation, app health |

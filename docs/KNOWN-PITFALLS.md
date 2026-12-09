@@ -60,6 +60,26 @@ Documented traps and gotchas. Update this file incrementally when discovering ne
 
 Webhook forwarding fails immediately and returns the error to the caller (`return_error`). There is no queue-based retry.
 
+## Blaze 1.7.0 Tag And Filter Pitfalls
+
+Verified against the local Blaze 1.7.0 image. These shape how ResearchStudy
+collaborator tags and research databank queries may be written:
+
+- **`_filter` is silently ignored** — a request carrying `_filter` returns every
+  resource instead of the filtered set. Never rely on `_filter` for scoping;
+  scope with explicit search params (or the gateway, post-response).
+- **A PUT without `meta` drops all tags.** Blaze replaces the whole resource, so
+  a body that omits `meta` (or `meta.tag`) erases the search-index tags.
+  `$meta-add` / `$meta-delete` are **not supported** as a workaround, so any
+  writer must resend the current tags. The gateway enforces this for
+  ResearchStudy: a collaborator tag set that does not match the collaborator
+  extensions is rejected with 422.
+- **`_tag` search:** one param with comma-separated values is an OR, separate
+  `_tag` params are an AND. `_tag=system|code` works as documented.
+- **Referential integrity covers references, not tag codes.** A `sponsor`
+  reference to a missing Organization is rejected, but a `meta.tag` code naming a
+  missing id is accepted, so a stale tag is never caught by the server.
+
 ## Casbin Policy CSV Ordering
 
 Casbin evaluates policies in file order. If a deny rule exists but appears after an allow rule, the allow rule wins. Always order policies so that more specific rules come before general ones.

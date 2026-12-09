@@ -116,6 +116,11 @@ Each rule declares:
 
   `schedule` and `questionnaire_response` are PUT-only by design: they verify
   the canonical stored resource by id, which a create cannot satisfy.
+- **ResearchStudy writes carry their own gate** (see
+  [ResearchStudy parties](#researchstudy-parties) below). ResearchStudy stays a
+  public-scope rule with no `WriteRefs`; instead `checkResearchStudyWrite` runs
+  in `checkSingle` (so transaction-bundle entries are covered) after the
+  public-GET bypass and before Casbin dispatch, and rejects with 403 or 422.
 - **Mutating queries** (DELETE/PATCH) are gated by `ValidWriteQuery`, which
   fails closed: identity resources (Patient/Practitioner) require an owned path
   id or `_id`; QR/Communication require an anchored identity scope (patient
@@ -156,6 +161,98 @@ Each rule declares:
   vendored FHIR R4 CompartmentDefinitions
   (`resources/fhir/CompartmentDefinition-{patient,practitioner}.json`), with a
   documented `nonCompartmentRefs` allowlist for the few exceptions.
+
+### ResearchStudy parties
+
+A ResearchStudy records its parties differently from FHIR R4's flat references:
+
+- `principalInvestigator` references a `PractitionerRole/<id>` whose coding is
+  `http://terminology.hl7.org/CodeSystem/practitioner-role|researcher`. Legacy
+  studies may still reference `Practitioner/<id>`.
+- `sponsor` references an `Organization/<id>`.
+- `contact[]` carries the ContactDetail name and email. Informational only, no
+  rules.
+- Collaborators live in the root extension
+  `http://hl7.org/fhir/5.0/StructureDefinition/extension-ResearchStudy.associatedParty`
+  (sub-extensions `role` = `http://hl7.org/fhir/research-study-party-role|collaborator`
+  and `party` = `Organization/<id>` or `PractitionerRole/<id>`). The extension is
+  the source of truth.
+- `meta.tag` mirrors the collaborators so Blaze can index them, with the bare id
+  as the tag code:
+  `http://konsulin.care/fhir/CodeSystem/research-collaborator-organization|<org id>`
+  and
+  `http://konsulin.care/fhir/CodeSystem/research-collaborator-practitioner-role|<role id>`.
+
+Write rules (enforced by `checkResearchStudyWrite` → `checkResearchStudyPost` /
+`checkResearchStudyPut` in the middlewares):
+
+- **Create (POST, Researcher):** `principalInvestigator` must reference one of
+  the caller's *active* researcher PractitionerRoles (active, and coded
+  researcher). A missing, `Practitioner/`, foreign, inactive, or non-researcher
+  role is rejected with **403** — the shape checks run before any FHIR lookup,
+  so a body-less request never reaches Blaze.
+- **Update (PUT, Researcher):** the path id is mandatory (conditional/collection
+  PUTs are rejected before any lookup). The stored study is loaded with an `_id`
+  search and its `principalInvestigator` must be one of the caller's researcher
+  PractitionerRoles or, for legacy studies, the caller's own `Practitioner/<id>`.
+  The body must keep that `principalInvestigator` unchanged: **PI transfer is out
+  of scope**, and a legacy `Practitioner` PI is deliberately *not* upgraded to a
+  role (pre-release data is ephemeral). Failures are **403**; a lookup error
+  fails closed. A PUT to an unknown id is treated as a create, because Blaze
+  upserts.
+- **Collaborator index (all non-superadmin POST/PUT):** the set of collaborator
+  tags must exactly equal the set of collaborator `party` references in the
+  extensions. A mismatch — a dropped `meta`, a stale tag, or a party that is not
+  an Organization or PractitionerRole — is rejected with **422**. Both statuses
+  use the standard error envelope (`{status_code, success, message, ...}`), not a
+  raw OperationOutcome, and the mapping also applies to transaction-bundle
+  entries (`authErrorResponse`).
+- **Superadmin bypasses** all of the above.
+- **Reads are unchanged:** ResearchStudy keeps its public scope; no Casbin rule
+  changed.
+
+Researcher role resolution (`resolveResearcherRoles`) fills
+`OwnershipContext.ResearcherRoles` (PractitionerRole id → Organization id). That
+field is deliberately separate from `PractitionerRoleIDs`: researcher roles gate
+ResearchStudy writes and the databank export, and must never widen general
+PractitionerRole read ownership. It is populated on the write path only, not in
+`buildOwnershipContext`, so ordinary researcher reads pay no extra lookup.
+
+**Deviation from `PROPOSAL.md`.** BK-FHIR-002 says the research party work
+preserves Researcher behaviour inside the ownership rules. This is a deliberate
+and documented exception: the previous public-scope ResearchStudy rule let any
+Researcher write any study. The rules above tighten it to the principal
+investigator, which the frontend design session agreed to.
+
+**Data access (research databank export, not implemented yet).** The export must
+scope the derived store by these rules:
+
+- Full access when the caller is the principal investigator (via one of their
+  PractitionerRoles or the legacy Practitioner reference), a collaborating
+  PractitionerRole, or a PractitionerRole whose `organization` is the sponsor.
+- Partial access when the caller's organization is a collaborating organization:
+  only participants tagged
+  `http://konsulin.care/fhir/CodeSystem/research-recruited-by-organization|<that org>`.
+- A researcher holding several PractitionerRoles gets the union of what each role
+  allows.
+
+Design: the extractor reads `research-recruited-by-organization` from each
+ResearchSubject and stores it as a `recruited_by_org` column on every derived row
+for that subject; the requesting backend computes the caller's access from its
+own Blaze data and embeds it in the export ticket scope; the exporter filters
+rows by it. Two current limits: QuestionnaireResponse is not extracted at all
+yet (so the "every research QuestionnaireResponse" tag has nothing to scope), and
+the export endpoints are not wired in `cmd/http/research.go`.
+
+Known limitations, consciously accepted:
+
+- A patient writes their own ResearchSubject and QuestionnaireResponses, so a
+  forged `research-recruited-by-organization` tag is possible. Validating it
+  against the study's collaborator list is out of scope for now.
+- Blaze enforces referential integrity for `sponsor` but that is unconfirmed for
+  references *inside* extensions, so a collaborator `party` may point at a
+  resource that does not exist. Nothing reads collaborator parties to authorize
+  access today, and the databank design re-reads them server-side.
 
 ### Adding a new resource type
 
