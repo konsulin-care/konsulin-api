@@ -159,8 +159,13 @@ func runMatrix(t *testing.T, app *harness.App, identity matrixIdentity, allowed 
 			method := method
 			t.Run(resource+"/"+method, func(t *testing.T) {
 				want := matrixAllows(allowed, identity.policyRole, method, policyPath, resource)
+				ownershipGated := ownershipGatedWrite(identity.policyRole, resource, method)
 				decision := "denied: 401 or 403 and the fake Blaze stays untouched"
-				if want {
+				switch {
+				case ownershipGated:
+					want = false
+					decision = "denied by the ResearchStudy ownership rules: 403 and the fake Blaze stays untouched"
+				case want:
 					decision = "allowed: no 401 or 403 and the request reaches the fake Blaze"
 				}
 				harness.Scenario(t, identity.name+" "+method+" "+policyPath,
@@ -177,12 +182,28 @@ func runMatrix(t *testing.T, app *harness.App, identity matrixIdentity, allowed 
 					assert.NotEmpty(t, recorded, "%s %s must reach the fake Blaze", method, target)
 					return
 				}
+				if ownershipGated {
+					assert.Equal(t, http.StatusForbidden, status, "%s %s must be ownership-denied, body: %v", method, target, body)
+					assert.Empty(t, recorded, "%s %s must not reach the fake Blaze", method, target)
+					return
+				}
 				assert.Contains(t, []int{http.StatusUnauthorized, http.StatusForbidden}, status,
 					"%s %s must be denied, body: %v", method, target, body)
 				assert.Empty(t, recorded, "%s %s must not reach the fake Blaze", method, target)
 			})
 		}
 	}
+}
+
+// ownershipGatedWrite reports whether the ownership engine denies a write the
+// policy allows because the request cannot prove the study's principal
+// investigator. The matrix sends body-less writes, so a Researcher create of a
+// ResearchStudy is rejected before the request reaches Blaze.
+// Parameters: role is the Casbin role; resource the FHIR resource; method the verb.
+// Returns: true for the ownership-gated ResearchStudy writes.
+func ownershipGatedWrite(role, resource, method string) bool {
+	return role == constvars.KonsulinRoleResearcher && resource == constvars.ResourceResearchStudy &&
+		method == http.MethodPost
 }
 
 // matrixAllows reports the expected decision: the policy row grants the role

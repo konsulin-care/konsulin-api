@@ -151,7 +151,7 @@ func (m *Middlewares) Auth(next http.Handler) http.Handler {
 		}
 
 		if isBundle, err := m.handleAuthBundle(ctxIface, r, roles); err != nil {
-			utils.BuildErrorResponse(m.Log, w, exceptions.ErrAuthInvalidRole(err))
+			utils.BuildErrorResponse(m.Log, w, authErrorResponse(err))
 			return
 		} else if isBundle {
 			next.ServeHTTP(w, r)
@@ -159,14 +159,7 @@ func (m *Middlewares) Auth(next http.Handler) http.Handler {
 		}
 
 		if err := m.handleAuthSingleResource(ctxIface, r, roles); err != nil {
-			// Referral validation rejections are client-forbidden (403); all other
-			// authorization failures keep the default unauthorized (401) mapping.
-			var rfErr *referralForbiddenError
-			if errors.As(err, &rfErr) {
-				utils.BuildErrorResponse(m.Log, w, exceptions.BuildNewCustomError(err, constvars.StatusForbidden, constvars.ErrClientNotAuthorized, "forbidden"))
-				return
-			}
-			utils.BuildErrorResponse(m.Log, w, exceptions.ErrAuthInvalidRole(err))
+			utils.BuildErrorResponse(m.Log, w, authErrorResponse(err))
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -522,6 +515,13 @@ func checkSingle(ctx context.Context, e *casbin.SyncedEnforcer, req rbacRequest,
 	// but only for GET requests to avoid unwanted modifications
 	if isPublicRule(resourceType) && req.method == http.MethodGet {
 		return nil
+	}
+
+	// ResearchStudy writes are ownership-gated beyond the policy: only the
+	// principal investigator may create or edit a study, and the collaborator
+	// tag index must match the collaborator extensions.
+	if err := checkResearchStudyWrite(ctx, e, req, roles, clients); err != nil {
+		return err
 	}
 
 	return enforceRBAC(ctx, e, req, roles, clients)
