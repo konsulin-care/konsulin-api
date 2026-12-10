@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
@@ -138,16 +137,20 @@ func loadInternalConfigWithEnv() (*InternalConfig, error) {
 //
 // Returns nil when the directory is ready for on-disk state; otherwise an
 // error naming APP_DATA_DIR only (no key material).
+//
+// The probe file name is unique per call so concurrent callers sharing one
+// directory (parallel test child processes, parallel replicas) cannot remove
+// each other's probe and report a spurious "not writable" error.
 func validateDataDirWritable(dataDir string) error {
 	dir := strings.TrimSpace(dataDir)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("env var APP_DATA_DIR %q cannot be created: %v; fix the path or its permissions", dir, err)
 	}
-	probe := filepath.Join(dir, ".write-probe")
-	file, err := os.OpenFile(probe, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	file, err := os.CreateTemp(dir, ".write-probe-*")
 	if err != nil {
 		return fmt.Errorf("env var APP_DATA_DIR %q is not writable: %v; fix its permissions", dir, err)
 	}
+	probe := file.Name()
 	if err := file.Close(); err != nil {
 		return fmt.Errorf("env var APP_DATA_DIR %q is not writable: %v", dir, err)
 	}
