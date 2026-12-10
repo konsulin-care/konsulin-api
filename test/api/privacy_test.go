@@ -64,7 +64,7 @@ func TestPrivacyPurge(t *testing.T) {
 			t.Parallel()
 			harness.Scenario(t, name, criteria[name])
 			cmd := exec.Command(os.Args[0], "-test.run=^TestPrivacyPurge$")
-			cmd.Env = append(os.Environ(), privacyPurgeScenarioEnv+"="+name)
+			cmd.Env = append(os.Environ(), privacyPurgeScenarioEnv+"="+name, "APP_DATA_DIR="+t.TempDir())
 			out, err := cmd.CombinedOutput()
 			require.NoError(t, err, "%s scenario failed:\n%s", name, out)
 		})
