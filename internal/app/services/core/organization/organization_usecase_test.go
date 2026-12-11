@@ -260,6 +260,22 @@ func (m *mockOrganizationFhirClient) Update(ctx context.Context, organization fh
 	return nil, args.Error(1)
 }
 
+func (m *mockOrganizationFhirClient) Create(ctx context.Context, organization fhir_dto.Organization) (*fhir_dto.Organization, error) {
+	args := m.Called(ctx, organization)
+	if v := args.Get(0); v != nil {
+		return v.(*fhir_dto.Organization), args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
+func (m *mockOrganizationFhirClient) FindByIdentifier(ctx context.Context, system, value string) ([]fhir_dto.Organization, error) {
+	args := m.Called(ctx, system, value)
+	if v := args.Get(0); v != nil {
+		return v.([]fhir_dto.Organization), args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
 // testOrgConfig builds an InternalConfig carrying only the archetype bootstrap
 // settings: APP_ORGANIZATION_NAME and APP_PARTY_ID.
 func testOrgConfig(orgName, partyID string) *config.InternalConfig {

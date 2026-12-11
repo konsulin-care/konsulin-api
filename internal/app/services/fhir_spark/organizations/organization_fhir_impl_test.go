@@ -2,6 +2,7 @@ package organizations
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -117,4 +118,90 @@ func TestOrganizationFhirClient_FindAll_BuildsWellFormedURL(t *testing.T) {
 			assert.Equal(t, tc.nameFilter, parsed.Get("name:contains"))
 		})
 	}
+}
+
+func TestOrganizationFhirClient_FindByIdentifier(t *testing.T) {
+	tests := []struct {
+		name      string
+		system    string
+		value     string
+		bundle    string
+		wantQuery string
+		wantIDs   []string
+	}{
+		{
+			name:      "matches returned",
+			system:    "https://ror.org",
+			value:     "abc123",
+			wantQuery: "https://ror.org|abc123",
+			bundle:    `{"total":2,"entry":[{"resource":{"resourceType":"Organization","id":"org-1","name":"Acme"}},{"resource":{"resourceType":"Organization","id":"org-2","name":"Beta"}}]}`,
+			wantIDs:   []string{"org-1", "org-2"},
+		},
+		{
+			name:      "no match returns empty slice",
+			system:    "https://ror.org",
+			value:     "missing",
+			wantQuery: "https://ror.org|missing",
+			bundle:    `{"total":0,"entry":[]}`,
+			wantIDs:   []string{},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotMethod, gotPath, gotQuery string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotMethod = r.Method
+				gotPath = r.URL.Path
+				gotQuery = r.URL.Query().Get("identifier")
+				w.Header().Set("Content-Type", "application/fhir+json")
+				_, _ = w.Write([]byte(tc.bundle))
+			}))
+			defer server.Close()
+
+			client := &organizationFhirClient{
+				ResourceClient: base.New(server.URL+"/", constvars.ResourceOrganization, zap.NewNop()),
+			}
+
+			orgs, err := client.FindByIdentifier(context.Background(), tc.system, tc.value)
+			require.NoError(t, err)
+
+			assert.Equal(t, http.MethodGet, gotMethod)
+			assert.Equal(t, "/"+constvars.ResourceOrganization, gotPath)
+			assert.Equal(t, tc.wantQuery, gotQuery)
+			require.NotNil(t, orgs)
+			require.Len(t, orgs, len(tc.wantIDs))
+			for i, wantID := range tc.wantIDs {
+				assert.Equal(t, wantID, orgs[i].ID)
+			}
+		})
+	}
+}
+
+func TestOrganizationFhirClient_Create(t *testing.T) {
+	var gotMethod, gotPath string
+	var gotBody fhir_dto.Organization
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotPath = r.URL.Path
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&gotBody))
+		w.Header().Set("Content-Type", "application/fhir+json")
+		_, _ = w.Write([]byte(`{"resourceType":"Organization","id":"org-1","name":"Acme"}`))
+	}))
+	defer server.Close()
+
+	client := &organizationFhirClient{
+		ResourceClient: base.New(server.URL+"/", constvars.ResourceOrganization, zap.NewNop()),
+	}
+
+	created, err := client.Create(context.Background(), fhir_dto.Organization{Name: "Acme", Active: true})
+	require.NoError(t, err)
+	require.NotNil(t, created)
+
+	assert.Equal(t, http.MethodPost, gotMethod)
+	assert.Contains(t, gotPath, constvars.ResourceOrganization)
+	assert.Equal(t, "Acme", gotBody.Name)
+	assert.True(t, gotBody.Active)
+	assert.Equal(t, "org-1", created.ID)
+	assert.Equal(t, "Acme", created.Name)
 }
