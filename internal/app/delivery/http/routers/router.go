@@ -129,7 +129,7 @@ func SetupRoutes(
 			if research == nil {
 				research = registeredResearch
 			}
-			attachResearchRouter(r, research, ctrls.Gateway)
+			attachResearchRouter(r, middlewares, research, ctrls.Gateway)
 		})
 	})
 

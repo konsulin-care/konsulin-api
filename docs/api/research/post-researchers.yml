@@ -1,0 +1,141 @@
+info:
+  name: Invite Researcher
+  type: http
+  seq: 2
+  tags: [PR, research]
+
+http:
+  method: POST
+  url: "{{process.env.APP_BASE_URL}}/api/v1/research/researchers"
+  headers:
+    - name: content-type
+      value: application/json
+    - name: Authorization
+      value: Bearer {{sessionToken}}
+  body:
+    type: json
+    data: |-
+      {
+        "email": "doc@example.com",
+        "name": "Dr. Example",
+        "organizations": [
+          {"id": "org-1"},
+          {"rorId": "02mhbdp94", "name": "Example University"},
+          {"name": "Example Clinic", "city": "Jakarta", "country": "ID", "website": "https://clinic.example.com"}
+        ]
+      }
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+examples:
+  - name: Invite success
+    request:
+      url: "{{process.env.BASE_URL}}/api/v1/research/researchers"
+      method: POST
+      headers:
+        - name: content-type
+          value: application/json
+        - name: Authorization
+          value: Bearer {{authToken}}
+      body:
+        type: json
+        data: '{"email":"doc@example.com","name":"Dr. Example","organizations":[{"id":"org-1"}]}'
+    response:
+      status: 200
+      body:
+        type: json
+        data: '{"practitionerId":"prac-1","name":"Dr. Example","created":true,"invited":true,"affiliations":[{"practitionerRoleId":"role-1","organizationId":"org-1","organizationName":"Example Clinic"}]}'
+  - name: Invalid email or organization entry
+    request:
+      url: "{{process.env.BASE_URL}}/api/v1/research/researchers"
+      method: POST
+      headers:
+        - name: content-type
+          value: application/json
+        - name: Authorization
+          value: Bearer {{authToken}}
+      body:
+        type: json
+        data: '{"email":"not-an-email","organizations":[{"id":"org-1"}]}'
+    response:
+      status: 400
+      body:
+        type: json
+        data: '{"success":false,"message":"invalid email","status_code":400}'
+  - name: Non-Researcher caller
+    request:
+      url: "{{process.env.BASE_URL}}/api/v1/research/researchers"
+      method: POST
+      headers:
+        - name: content-type
+          value: application/json
+        - name: Authorization
+          value: Bearer {{authToken}}
+      body:
+        type: json
+        data: '{"email":"doc@example.com","organizations":[{"id":"org-1"}]}'
+    response:
+      status: 403
+      body:
+        type: json
+        data: '{"success":false,"message":"Forbidden","status_code":403}'
+  - name: Unknown organization
+    request:
+      url: "{{process.env.BASE_URL}}/api/v1/research/researchers"
+      method: POST
+      headers:
+        - name: content-type
+          value: application/json
+        - name: Authorization
+          value: Bearer {{authToken}}
+      body:
+        type: json
+        data: '{"email":"doc@example.com","organizations":[{"id":"unknown-org"}]}'
+    response:
+      status: 422
+      body:
+        type: json
+        data: '{"success":false,"message":"unknown organization","status_code":422}'
+  - name: Too many requests
+    request:
+      url: "{{process.env.BASE_URL}}/api/v1/research/researchers"
+      method: POST
+      headers:
+        - name: content-type
+          value: application/json
+        - name: Authorization
+          value: Bearer {{authToken}}
+      body:
+        type: json
+        data: '{"email":"doc@example.com","organizations":[{"id":"org-1"}]}'
+    response:
+      status: 429
+      body:
+        type: json
+        data: '{"success":false,"message":"Too Many Requests","status_code":429}'
+
+docs: |
+  Registers or invites a collaborating researcher idempotently. Every
+  organization entry is validated and resolved before any SuperTokens or FHIR
+  write, so an invalid entry never leaves a half-created researcher. The magic
+  link goes to the frontend `/research` path and is only sent when the account
+  was created or gained the Researcher role; a delivery failure answers 200 with
+  `invited=false`.
+
+  ### Inputs
+  - `{{sessionToken}}`: (required) SuperTokens access token of a Researcher.
+  - `email`: (required) researcher email.
+  - `name`: optional display name, applied only when a Practitioner is created.
+  - `organizations`: optional list of `{id}`, `{rorId,name}` or `{name,city,country,website}` entries; an empty list uses the platform organization.
+
+  ### Responses
+  - **200 OK**: Raw invite JSON `{ "practitionerId": "...", "name": "...", "created": true|false, "invited": true|false, "affiliations": [...] }`.
+  - **400 Bad Request**: Invalid email or organization entry. Body: the standard error envelope.
+  - **401 Unauthorized**: Missing session. Body: the standard error envelope.
+  - **403 Forbidden**: Caller is not a Researcher. Body: the standard error envelope.
+  - **422 Unprocessable Entity**: An organization id does not exist. Body: the standard error envelope.
+  - **429 Too Many Requests**: The per-caller invite budget was exceeded.
