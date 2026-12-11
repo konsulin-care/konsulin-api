@@ -22,10 +22,11 @@ import (
 // cancels the scheduler context. When the databank is disabled (empty
 // APP_RESEARCH_PSEUDONYM_KEY) nothing is opened or started.
 // Parameters: bootstrap carries the internal config, the FHIR base URL,
-// the logger and the WorkerStop shutdown hook. Returns nil when the
-// databank is disabled or wiring succeeded, or the store/scheduler
-// construction error; never panics.
-func registerResearch(bootstrap *config.Bootstrap) error {
+// the logger and the WorkerStop shutdown hook; dir is the researcher
+// directory attached to the published controller in both branches. Returns
+// nil when the databank is disabled or wiring succeeded, or the
+// store/scheduler construction error; never panics.
+func registerResearch(bootstrap *config.Bootstrap, dir controllers.ResearcherDirectory) error {
 	if bootstrap == nil || bootstrap.InternalConfig == nil {
 		return nil
 	}
@@ -34,7 +35,7 @@ func registerResearch(bootstrap *config.Bootstrap) error {
 		// T76: publish the controller anyway with nil collaborators so the
 		// routes register and every handler fails closed (503) instead of
 		// the router hiding them behind a 404.
-		routers.RegisterResearch(controllers.NewResearchController(bootstrap.Logger, nil, nil, nil))
+		routers.RegisterResearch(controllers.NewResearchController(bootstrap.Logger, nil, nil, nil).WithResearchers(dir))
 		return nil // databank disabled: no store, no scheduler
 	}
 
@@ -54,7 +55,7 @@ func registerResearch(bootstrap *config.Bootstrap) error {
 	// over the open store; the requester and exporter need gateway-driven
 	// dependencies and stay nil for now, so their handlers fail closed.
 	routers.RegisterResearch(controllers.NewResearchController(bootstrap.Logger,
-		research.NewWithdrawer(searcher, store), nil, nil))
+		research.NewWithdrawer(searcher, store), nil, nil).WithResearchers(dir))
 	extractor := research.NewExtractor(searcher, store,
 		cfg.Research.PseudonymKey, cfg.Gateway.PartyID, nil)
 	scheduler := research.NewScheduler(extractor, loc, nil, bootstrap.Logger)
