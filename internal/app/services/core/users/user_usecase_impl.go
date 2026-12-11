@@ -177,16 +177,18 @@ func (uc *userUsecase) createPractitionerRoleResource(ctx context.Context, pract
 func (uc *userUsecase) createPractitionerRoleIfNotExists(ctx context.Context, practitionerID, organizationID, system, code, display string) (*fhir_dto.PractitionerRole, error) {
 	existing, err := uc.PractitionerRoleFhirClient.Search(ctx, contracts.PractitionerRoleSearchParams{
 		PractitionerID: practitionerID,
+		OrganizationID: organizationID,
 		Code:           fmt.Sprintf("%s|%s", system, code),
 	})
 	if err != nil {
 		return nil, err
 	}
-	// Some servers (e.g. Blaze) do not index the code search parameter and return
-	// every role for the practitioner; filter client-side for the exact system|code
-	// match to keep create-if-not-exists idempotent.
+	// Some servers (e.g. Blaze) do not index the code (nor reliably the
+	// organization) search parameter and return every role for the practitioner;
+	// filter client-side for the exact system|code match, and for the organization
+	// when one is requested, to keep create-if-not-exists idempotent.
 	for i := range existing {
-		if roleHasCoding(existing[i], system, code) {
+		if roleHasCoding(existing[i], system, code) && roleMatchesOrganization(existing[i], organizationID) {
 			return &existing[i], nil
 		}
 	}
@@ -208,6 +210,15 @@ func (uc *userUsecase) createPractitionerRoleIfNotExists(ctx context.Context, pr
 	}
 
 	return uc.PractitionerRoleFhirClient.CreatePractitionerRole(ctx, role)
+}
+
+// roleMatchesOrganization reports whether the role belongs to the requested
+// organization. An empty organizationID matches any role (legacy behaviour).
+func roleMatchesOrganization(role fhir_dto.PractitionerRole, organizationID string) bool {
+	if organizationID == "" {
+		return true
+	}
+	return role.Organization.Reference == "Organization/"+organizationID
 }
 
 // roleHasCoding reports whether the role's code element carries the given

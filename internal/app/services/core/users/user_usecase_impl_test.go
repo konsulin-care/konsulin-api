@@ -746,6 +746,7 @@ func TestCreatePractitionerRoleIfNotExists_NotFound_CreatesWithCodingAndOrg(t *t
 
 	searchParams := contracts.PractitionerRoleSearchParams{
 		PractitionerID: "prac-1",
+		OrganizationID: "org-1",
 		Code:           constvars.FhirPractitionerRoleSystemSnomed + "|" + constvars.FhirPractitionerRoleCodeAdministrativeStaff,
 	}
 	mockPR.On("Search", ctx(), searchParams).Return([]fhir_dto.PractitionerRole{}, nil)
@@ -769,6 +770,94 @@ func TestCreatePractitionerRoleIfNotExists_NotFound_CreatesWithCodingAndOrg(t *t
 	require.NoError(t, err)
 	assert.Equal(t, "pr-role-new", result.ID)
 	mockPR.AssertExpectations(t)
+}
+
+// TestCreatePractitionerRoleIfNotExists_OrganizationScoping pins the
+// organization-aware create-if-not-exists behaviour: a role carrying the same
+// coding but a different organization is not reused, an exact organization
+// match is reused, and an empty organization id keeps the legacy match-any
+// behaviour.
+func TestCreatePractitionerRoleIfNotExists_OrganizationScoping(t *testing.T) {
+	researcherCoding := []fhir_dto.CodeableConcept{{Coding: []fhir_dto.Coding{{
+		System: constvars.FhirPractitionerRoleSystemHL7,
+		Code:   constvars.FhirPractitionerRoleCodeResearcher,
+	}}}}
+
+	tests := []struct {
+		name           string
+		organizationID string
+		existing       []fhir_dto.PractitionerRole
+		wantID         string
+		wantCreate     bool
+		wantOrgRef     string
+	}{
+		{
+			name:           "different organization not reused",
+			organizationID: "org-2",
+			existing: []fhir_dto.PractitionerRole{{
+				ID:           "pr-other-org",
+				Active:       true,
+				Code:         researcherCoding,
+				Organization: fhir_dto.Reference{Reference: "Organization/org-1"},
+			}},
+			wantID:     "pr-created",
+			wantCreate: true,
+			wantOrgRef: "Organization/org-2",
+		},
+		{
+			name:           "matching organization reused",
+			organizationID: "org-1",
+			existing: []fhir_dto.PractitionerRole{{
+				ID:           "pr-match",
+				Active:       true,
+				Code:         researcherCoding,
+				Organization: fhir_dto.Reference{Reference: "Organization/org-1"},
+			}},
+			wantID:     "pr-match",
+			wantCreate: false,
+		},
+		{
+			name:           "empty organization reuses any role with coding",
+			organizationID: "",
+			existing: []fhir_dto.PractitionerRole{{
+				ID:           "pr-other-org",
+				Active:       true,
+				Code:         researcherCoding,
+				Organization: fhir_dto.Reference{Reference: "Organization/org-other"},
+			}},
+			wantID:     "pr-other-org",
+			wantCreate: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockPR := new(MockPractitionerRoleFhirClient)
+			uc := newTestUsecase(nil, nil, mockPR)
+
+			searchParams := contracts.PractitionerRoleSearchParams{
+				PractitionerID: "prac-1",
+				OrganizationID: tt.organizationID,
+				Code:           constvars.FhirPractitionerRoleSystemHL7 + "|" + constvars.FhirPractitionerRoleCodeResearcher,
+			}
+			mockPR.On("Search", ctx(), searchParams).Return(tt.existing, nil)
+
+			if tt.wantCreate {
+				mockPR.On("CreatePractitionerRole", ctx(), mock.MatchedBy(func(r *fhir_dto.PractitionerRole) bool {
+					return r.Organization.Reference == tt.wantOrgRef
+				})).Return(&fhir_dto.PractitionerRole{ID: tt.wantID, ResourceType: "PractitionerRole"}, nil).Once()
+			} else {
+				mockPR.AssertNotCalled(t, "CreatePractitionerRole", mock.Anything, mock.Anything)
+			}
+
+			result, err := uc.createPractitionerRoleIfNotExists(ctx(), "prac-1", tt.organizationID,
+				constvars.FhirPractitionerRoleSystemHL7, constvars.FhirPractitionerRoleCodeResearcher, constvars.FhirPractitionerRoleDisplayResearcher)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantID, result.ID)
+			mockPR.AssertExpectations(t)
+		})
+	}
 }
 
 func TestCreatePractitionerRoleIfNotExists_SearchError_Propagates(t *testing.T) {
@@ -844,10 +933,12 @@ func TestInitializeNewUserFHIRResources_ClinicAdminAndResearcher_OrgLinked(t *te
 
 	adminParams := contracts.PractitionerRoleSearchParams{
 		PractitionerID: "prac-1",
+		OrganizationID: "org-1",
 		Code:           constvars.FhirPractitionerRoleSystemSnomed + "|" + constvars.FhirPractitionerRoleCodeAdministrativeStaff,
 	}
 	researcherParams := contracts.PractitionerRoleSearchParams{
 		PractitionerID: "prac-1",
+		OrganizationID: "org-1",
 		Code:           constvars.FhirPractitionerRoleSystemHL7 + "|" + constvars.FhirPractitionerRoleCodeResearcher,
 	}
 	mockPR.On("Search", ctx(), adminParams).Return([]fhir_dto.PractitionerRole{}, nil)
