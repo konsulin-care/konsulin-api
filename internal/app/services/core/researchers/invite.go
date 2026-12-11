@@ -2,8 +2,6 @@ package researchers
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 
 	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/utils"
@@ -82,7 +80,11 @@ func (uc *Usecase) Invite(ctx context.Context, input InviteInput) (*InviteResult
 		invited = uc.sendInvite(ctx, email)
 	}
 
-	uc.logInvite(input.CallerUID, email, organizations)
+	outcome := inviteOutcomeSkipped
+	if invited {
+		outcome = inviteOutcomeSent
+	}
+	auditInvite(uc.Log, input.CallerUID, email, organizationIDs(organizations), outcome)
 
 	return &InviteResult{
 		PractitionerID: output.PractitionerID,
@@ -149,24 +151,4 @@ func (uc *Usecase) sendInvite(ctx context.Context, email string) bool {
 		return false
 	}
 	return true
-}
-
-// logInvite writes the invite audit entry. The email is only ever logged as a
-// sha256 hex digest.
-// Parameters: callerUID is the caller's SuperTokens user id, email is the
-// normalized researcher email, organizations are the resolved organizations.
-func (uc *Usecase) logInvite(callerUID, email string, organizations []ResolvedOrganization) {
-	uc.Log.Info("researcher invited",
-		zap.String("callerUid", callerUID),
-		zap.String("emailHash", hashEmail(email)),
-		zap.Strings("organizationIds", organizationIDs(organizations)),
-	)
-}
-
-// hashEmail returns the sha256 hex digest of the normalized email.
-// Parameters: email is the normalized address.
-// Returns the hex-encoded digest used in audit log lines.
-func hashEmail(email string) string {
-	sum := sha256.Sum256([]byte(email))
-	return hex.EncodeToString(sum[:])
 }
