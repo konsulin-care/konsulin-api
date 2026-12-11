@@ -49,6 +49,22 @@ func normalKey(trusted []netip.Prefix) httprate.KeyFunc {
 	}
 }
 
+// PerCallerLimit returns a middleware that enforces limit requests per window
+// for each caller, keyed by authenticated user id with canonical-IP fallback.
+// Each call owns an independent counter, so separate routes keep separate
+// budgets. A non-positive limit yields a pass-through middleware, and a nil
+// InternalConfig means no trusted proxies are honoured.
+func (m *Middlewares) PerCallerLimit(limit int, window time.Duration) func(http.Handler) http.Handler {
+	if limit <= 0 {
+		return func(next http.Handler) http.Handler { return next }
+	}
+	var trusted []netip.Prefix
+	if m != nil && m.InternalConfig != nil {
+		trusted = m.InternalConfig.App.TrustedProxies
+	}
+	return httprate.LimitBy(limit, window, normalKey(trusted))
+}
+
 // CreateRateLimiters creates the rate limiters for normal and API key requests
 func (m *Middlewares) CreateRateLimiters() (normalLimiter, apiKeyLimiter func(next http.Handler) http.Handler) {
 	appConfig := m.InternalConfig.App

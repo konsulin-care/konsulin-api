@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"testing"
+	"time"
 
 	"github.com/konsulin-care/konsulin-api/internal/app/config"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
@@ -81,6 +82,74 @@ func TestClientIPKey(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestPerCallerLimit verifies the per-caller middleware enforces the configured
+// limit per uid and lets non-positive limits pass every request through.
+func TestPerCallerLimit(t *testing.T) {
+	mw := &Middlewares{InternalConfig: &config.InternalConfig{}}
+	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+
+	tests := []struct {
+		name  string
+		limit int
+		want  []int
+	}{
+		{
+			name:  "enforces limit for same uid",
+			limit: 2,
+			want:  []int{http.StatusOK, http.StatusOK, http.StatusTooManyRequests},
+		},
+		{
+			name:  "zero limit passes through",
+			limit: 0,
+			want:  []int{http.StatusOK, http.StatusOK, http.StatusOK, http.StatusOK, http.StatusOK},
+		},
+		{
+			name:  "negative limit passes through",
+			limit: -1,
+			want:  []int{http.StatusOK, http.StatusOK, http.StatusOK},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			handler := mw.PerCallerLimit(tt.limit, time.Minute)(ok)
+			assert.Equal(t, tt.want, serveUID(handler, "user-a", len(tt.want)))
+		})
+	}
+}
+
+// TestPerCallerLimitBudgetIsolation verifies each uid and each middleware call
+// keeps an independent budget.
+func TestPerCallerLimitBudgetIsolation(t *testing.T) {
+	mw := &Middlewares{InternalConfig: &config.InternalConfig{}}
+	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+
+	handler := mw.PerCallerLimit(1, time.Minute)(ok)
+	require.Equal(t, []int{http.StatusOK, http.StatusTooManyRequests}, serveUID(handler, "user-a", 2))
+	assert.Equal(t, []int{http.StatusOK}, serveUID(handler, "user-b", 1), "different uid keeps its own budget")
+
+	routeA := mw.PerCallerLimit(1, time.Minute)(ok)
+	routeB := mw.PerCallerLimit(1, time.Minute)(ok)
+	require.Equal(t, []int{http.StatusOK}, serveUID(routeA, "user-c", 1))
+	assert.Equal(t, []int{http.StatusOK}, serveUID(routeB, "user-c", 1), "route B keeps its own counter")
+	assert.Equal(t, []int{http.StatusTooManyRequests}, serveUID(routeA, "user-c", 1))
+}
+
+// serveUID issues n requests identified by uid and returns the status codes.
+func serveUID(handler http.Handler, uid string, n int) []int {
+	codes := make([]int, 0, n)
+	for i := 0; i < n; i++ {
+		r := httptest.NewRequest("GET", "http://example.com/", nil)
+		r.RemoteAddr = "192.168.1.10:1000"
+		if uid != "" {
+			r = r.WithContext(context.WithValue(r.Context(), constvars.CONTEXT_UID, uid))
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		codes = append(codes, rec.Code)
+	}
+	return codes
 }
 
 // TestConditionalRateLimit verifies the limiter enforces MaxRequests=1 per key:
