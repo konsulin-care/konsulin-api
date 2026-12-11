@@ -92,11 +92,8 @@ flag "--reset" help="Stop and delete volumes (asks first)"
 run = 'sh scripts/dev/stack.sh'
 
 [tasks.dev]
-description = "Run the backend locally (sources .env if present)"
-run = '''
-if [ -f ./.env ]; then set -a; . ./.env; set +a; fi
-go run ./cmd/http
-'''
+description = "Run the backend locally (loads .env as dotenv)"
+run = "go run ./cmd/http"
 
 [tasks.logs]
 description = "Follow docker compose logs (compose services only; backend logs go to stdout and are not covered)"
