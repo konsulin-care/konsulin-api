@@ -225,6 +225,7 @@ type fakeOrganizationFhirClient struct {
 	byIDCalls       []string
 	identifierCalls []identifierOrgLookup
 	createCalls     []fhir_dto.Organization
+	createdID       string
 }
 
 // FindAll returns the configured organizations.
@@ -246,8 +247,12 @@ func (f *fakeOrganizationFhirClient) Update(_ context.Context, organization fhir
 	return &organization, nil
 }
 
-// Create records the created organization and returns it with a fixed id.
+// Create records the created organization and returns it, stamped with the
+// configured id when one is set.
 func (f *fakeOrganizationFhirClient) Create(_ context.Context, organization fhir_dto.Organization) (*fhir_dto.Organization, error) {
+	if f.createdID != "" {
+		organization.ID = f.createdID
+	}
 	f.createCalls = append(f.createCalls, organization)
 	return &organization, nil
 }
