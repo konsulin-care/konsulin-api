@@ -81,7 +81,7 @@ func loadInternalConfigWithEnv() (*InternalConfig, error) {
 			SuperadminAPIKey:          utils.GetEnvString("SUPERADMIN_API_KEY", ""), // Sensitive
 			SuperadminAPIKeyRateLimit: utils.GetEnvInt("SUPERADMIN_API_KEY_RATE_LIMIT", 10),
 			RBACPolicyPath:            utils.GetEnvString("APP_RBAC_POLICY_PATH", "resources/rbac_policy.csv"),
-			OrganizationName:          utils.GetEnvString("APP_ORGANIZATION_NAME", "Konsulin"),
+			OrganizationName:          utils.GetEnvString("APP_ORGANIZATION_NAME", "PT Teman Konsulin Sejawat"),
 			DataDir:                   utils.GetEnvString("APP_DATA_DIR", "./data"),
 			Pepper:                    utils.GetEnvString("APP_PEPPER", ""), // Sensitive
 			TrustedProxies:            trustedProxies,
@@ -109,9 +109,11 @@ func loadInternalConfigWithEnv() (*InternalConfig, error) {
 			ServiceProviderAliases: utils.GetEnvString("APP_SERVICE_PROVIDER_ALIASES", ""),
 		},
 		Research: AppResearch{
-			AutoPublish:    utils.GetEnvBool("APP_AUTOPUBLISH", false),
-			PseudonymKey:   utils.GetEnvString("APP_RESEARCH_PSEUDONYM_KEY", ""), // Sensitive — never logged
-			ExportMaxBytes: utils.GetEnvInt("APP_RESEARCH_EXPORT_MAX_BYTES", 52428800),
+			AutoPublish:               utils.GetEnvBool("APP_AUTOPUBLISH", false),
+			PseudonymKey:              utils.GetEnvString("APP_RESEARCH_PSEUDONYM_KEY", ""), // Sensitive — never logged
+			ExportMaxBytes:            utils.GetEnvInt("APP_RESEARCH_EXPORT_MAX_BYTES", 52428800),
+			ResearcherLookupRateLimit: utils.GetEnvInt("APP_RESEARCHER_LOOKUP_RATE_LIMIT", 30),
+			ResearcherInviteRateLimit: utils.GetEnvInt("APP_RESEARCHER_INVITE_RATE_LIMIT", 10),
 		},
 	}
 

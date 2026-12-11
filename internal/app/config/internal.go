@@ -101,6 +101,12 @@ type AppResearch struct {
 	PseudonymKey string `mapstructure:"pseudonym_key"` // Sensitive — never logged
 	// ExportMaxBytes maps APP_RESEARCH_EXPORT_MAX_BYTES: cap for one sealed export
 	ExportMaxBytes int `mapstructure:"export_max_bytes"`
+	// ResearcherLookupRateLimit maps APP_RESEARCHER_LOOKUP_RATE_LIMIT: researcher
+	// lookup requests allowed per caller per minute.
+	ResearcherLookupRateLimit int `mapstructure:"researcher_lookup_rate_limit"`
+	// ResearcherInviteRateLimit maps APP_RESEARCHER_INVITE_RATE_LIMIT: researcher
+	// invite requests allowed per caller per minute.
+	ResearcherInviteRateLimit int `mapstructure:"researcher_invite_rate_limit"`
 }
 
 // DatabankEnabled reports whether the research databank is active: it needs a

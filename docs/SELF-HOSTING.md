@@ -27,11 +27,13 @@ Lines like `[env] X is not set; using its built-in default` are informational: t
 Optional variables and their defaults:
 
 - `APP_RBAC_POLICY_PATH`: `resources/rbac_policy.csv`
-- `APP_ORGANIZATION_NAME`: `Konsulin`
+- `APP_ORGANIZATION_NAME`: `PT Teman Konsulin Sejawat`
 - `APP_DATA_DIR`: `./data`
 - `APP_AUTOPUBLISH`: `false`
 - `APP_RESEARCH_EXPORT_MAX_BYTES`: `52428800`
 - `APP_RESEARCH_PSEUDONYM_KEY`: empty, which disables the databank
+- `APP_RESEARCHER_LOOKUP_RATE_LIMIT`: `30` (requests per caller per minute)
+- `APP_RESEARCHER_INVITE_RATE_LIMIT`: `10` (requests per caller per minute)
 
 `APP_JWT_SECRET` should be at least 32 characters.
 
