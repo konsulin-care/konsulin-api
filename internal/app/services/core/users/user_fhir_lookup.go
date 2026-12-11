@@ -64,10 +64,19 @@ func (uc *userUsecase) lookupPatient(ctx context.Context, email, phone, superTok
 	return nil, nil
 }
 
-// createNewPractitioner creates a new Practitioner FHIR resource.
+// createNewPractitioner creates a new Practitioner FHIR resource with no name.
+func (uc *userUsecase) createNewPractitioner(ctx context.Context, email, phone, superTokenUserID string) (*fhir_dto.Practitioner, error) {
+	return uc.createNewPractitionerNamed(ctx, email, phone, superTokenUserID, "")
+}
+
+// createNewPractitionerNamed creates a new Practitioner FHIR resource, setting
+// the official name only when a non-empty name is provided.
+// Parameters: ctx bounds the FHIR call, email/phone build the telecom, superTokenUserID
+// is stamped as the stable identifier and name is the optional display name.
+// Returns the created Practitioner or an error.
 //
 //nolint:dupl
-func (uc *userUsecase) createNewPractitioner(ctx context.Context, email, phone, superTokenUserID string) (*fhir_dto.Practitioner, error) {
+func (uc *userUsecase) createNewPractitionerNamed(ctx context.Context, email, phone, superTokenUserID, name string) (*fhir_dto.Practitioner, error) {
 	if superTokenUserID == "" {
 		return nil, exceptions.ErrInvalidFormat(nil, "superTokenUserID is required for creating a user with Practitioner role")
 	}
@@ -83,6 +92,10 @@ func (uc *userUsecase) createNewPractitioner(ctx context.Context, email, phone, 
 			{System: constvars.FhirSupertokenSystemIdentifier, Value: superTokenUserID},
 		},
 		Telecom: telecom,
+	}
+
+	if name != "" {
+		newPractitionerInput.Name = []fhir_dto.HumanName{{Use: "official", Text: name}}
 	}
 
 	if chatwootErr == nil && userChatwootContact.ChatwootID != 0 {
