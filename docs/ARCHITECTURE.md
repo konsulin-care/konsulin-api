@@ -270,6 +270,44 @@ Known limitations, consciously accepted:
   resource that does not exist. Nothing reads collaborator parties to authorize
   access today, and the databank design re-reads them server-side.
 
+### Researcher invites and affiliations
+
+Two Researcher-only endpoints let the research study form add collaborating
+researchers by email. Both return raw JSON (no `{success,message,data}`
+envelope); errors use the standard error envelope.
+
+- `GET /api/v1/research/researchers?email=<email>` looks up an exact,
+  case-insensitive, trimmed email. It returns
+  `{status, practitionerId?, name?, affiliations[]}` where `status` is one of:
+  - `researcher` — an account and/or Practitioner exists with at least one
+    active researcher PractitionerRole.
+  - `not_researcher` — an account or Practitioner exists but no active
+    researcher role (`practitionerId`/`name` present only when a Practitioner
+    exists).
+  - `not_found` — no account and no Practitioner.
+
+  Affiliations list `{practitionerRoleId, organizationId, organizationName}`.
+  The response never carries email, telecom or SuperTokens ids.
+- `POST /api/v1/research/researchers` is an idempotent register-or-invite. It
+  resolves organizations (`{id}`, `{rorId, name}` or `{name}`), then
+  get-or-creates the SuperTokens account, adds the Researcher role only when it
+  is absent while keeping existing roles, resolves or creates the Practitioner,
+  and creates one active researcher PractitionerRole per resolved organization.
+  An empty organization list uses `Organization/archetype`
+  (`constvars.KonsulinOrganizationResourceID`) and never creates it; its name is
+  the `APP_ORGANIZATION_NAME` default. All organizations are validated and
+  resolved before any SuperTokens or FHIR write, so an unknown organization is
+  a 422 with nothing half-created. A magic-link invite (redirect `/research`)
+  is sent only when the account was created or gained the Researcher role; an
+  existing researcher that only gains an affiliation gets no email, and an
+  unavailable sender is reported as `invited=false` with HTTP 200.
+
+The routes are gated by a per-caller (uid, IP fallback) httprate limiter with
+independent fixed one-minute windows: `APP_RESEARCHER_LOOKUP_RATE_LIMIT`
+(default 30) and `APP_RESEARCHER_INVITE_RATE_LIMIT` (default 10) per minute.
+Like the global limiter, it is in-memory and therefore per process. Part C
+(overwriting `ResearchStudy.contact` with the PI email) is deferred.
+
 ### Adding a new resource type
 
 1. Add one `ResourceRule` entry in `internal/pkg/ownership/rules.go` (derive

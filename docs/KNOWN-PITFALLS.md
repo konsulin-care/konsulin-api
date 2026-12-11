@@ -50,6 +50,17 @@ Documented traps and gotchas. Update this file incrementally when discovering ne
     appends the socket IP. Do not enable `insecure`: it would let any visitor
     spoof its own client IP.
 
+### Researcher endpoint limiter
+
+The researcher lookup/invite routes reuse the same in-memory `httprate`
+pattern: limits are **per process**, not shared across gateway instances, so N
+instances allow up to N times the configured budget. The budgets are
+`APP_RESEARCHER_LOOKUP_RATE_LIMIT` and `APP_RESEARCHER_INVITE_RATE_LIMIT`
+(requests per fixed one-minute window). Also note that
+`createPractitionerRoleIfNotExists` now matches by practitioner + code +
+organization, so one researcher PractitionerRole is created per organization
+and an existing role for a different organization is never reused.
+
 ## SuperTokens Configuration
 
 - `SUPERTOKEN_API_KEY` must be ≥ 20 characters (SuperTokens enforces this server-side)
