@@ -47,10 +47,11 @@ type ResearchExporter interface {
 // export/download pair. A missing collaborator fails closed with 503
 // instead of panicking.
 type ResearchController struct {
-	Log        *zap.Logger
-	Withdrawer StudyWithdrawer
-	Requester  ExportRequester
-	Exporter   ResearchExporter
+	Log         *zap.Logger
+	Withdrawer  StudyWithdrawer
+	Requester   ExportRequester
+	Exporter    ResearchExporter
+	Researchers ResearcherDirectory
 }
 
 // NewResearchController constructs the research controller over its
