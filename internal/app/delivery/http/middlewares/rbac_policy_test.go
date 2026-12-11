@@ -258,6 +258,41 @@ func TestRBACPolicy_Referrals(t *testing.T) {
 	}
 }
 
+// TestRBACPolicy_ResearchResearchers asserts the collaborating-researcher
+// lookup and invite matrix: only the Researcher role may GET and POST
+// /api/v1/research/researchers; every other role is denied both methods.
+func TestRBACPolicy_ResearchResearchers(t *testing.T) {
+	enf := testEnforcer(t)
+
+	cases := []struct {
+		name   string
+		role   string
+		method string
+		want   bool
+	}{
+		{"researcher get", constvars.KonsulinRoleResearcher, http.MethodGet, true},
+		{"researcher post", constvars.KonsulinRoleResearcher, http.MethodPost, true},
+		{"researcher put", constvars.KonsulinRoleResearcher, http.MethodPut, false},
+		{"researcher delete", constvars.KonsulinRoleResearcher, http.MethodDelete, false},
+		{"guest get", constvars.KonsulinRoleGuest, http.MethodGet, false},
+		{"guest post", constvars.KonsulinRoleGuest, http.MethodPost, false},
+		{"patient get", constvars.KonsulinRolePatient, http.MethodGet, false},
+		{"patient post", constvars.KonsulinRolePatient, http.MethodPost, false},
+		{"practitioner get", constvars.KonsulinRolePractitioner, http.MethodGet, false},
+		{"practitioner post", constvars.KonsulinRolePractitioner, http.MethodPost, false},
+		{"clinic admin get", constvars.KonsulinRoleClinicAdmin, http.MethodGet, false},
+		{"clinic admin post", constvars.KonsulinRoleClinicAdmin, http.MethodPost, false},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ok, err := enf.Enforce(c.role, c.method, "/api/v1/research/researchers")
+			assert.NoError(t, err)
+			assert.Equal(t, c.want, ok, "Enforce(%q, %q, /api/v1/research/researchers)", c.role, c.method)
+		})
+	}
+}
+
 // TestRBACPolicy_ResearchDatabank asserts the research databank matrix:
 // only a Patient may POST the study withdrawal (the handler binds the
 // session uid as the withdrawing patient), only a Researcher may create
