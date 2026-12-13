@@ -303,12 +303,6 @@ url = "https://nodejs.org/dist/v26.8.1/node-v26.8.1-darwin-x64.tar.gz"
 checksum = "sha256:57693d8e93d1b04e7b7de46aca53ecd63e97564e73de36a68428d7ff08d83587"
 url = "https://nodejs.org/dist/v26.8.1/node-v26.8.1-win-x64.zip"
 
-[[tools."npm:@usebruno/cli"]]
-version = "4.0.0"
-aube = { path = ".mise/locks/npm-usebruno-cli/4.0.0", digest = "sha256:6df9c12681618f98ef3f3ba856b91001f2752d9233d5b61937d36751f473c5e4" }
-backend = "npm:@usebruno/cli"
-specifiers = ["4.0.0"]
-
 [[tools.shellcheck]]
 version = "0.11.0"
 backend = "aqua:koalaman/shellcheck"
