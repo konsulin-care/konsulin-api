@@ -24,12 +24,13 @@ const (
 
 // TestMagicLinkCreationContract asserts the real magic-link controller creates
 // a link for a superadmin request, rejects org-scoped roles without an
-// organization, and rejects invalid email or empty roles without contacting
-// the sender.
+// organization, rejects invalid email or empty roles without contacting
+// the sender, and rejects crafted phone input before it can reach the phone
+// library (GHSA-374v-j3m9-frpm).
 func TestMagicLinkCreationContract(t *testing.T) {
 	harness.Scenario(t,
 		"the real magic-link controller creates a link for a superadmin request and rejects invalid requests without contacting the sender",
-		"superadmin request returns 200 and sends one magic link | org-scoped roles without organization return 400 | invalid email returns 400 | empty roles for an unknown user return 400 | rejected requests send nothing")
+		"superadmin request returns 200 and sends one magic link | org-scoped roles without organization return 400 | invalid email returns 400 | empty roles for an unknown user return 400 | crafted phone input returns 400 | rejected requests send nothing")
 	// Not parallel on purpose: the production AuthController constructor is a
 	// process-wide singleton, so the App that boots first owns the auth usecase
 	// and the capturing sender for the whole test binary.
@@ -74,6 +75,20 @@ func TestMagicLinkCreationContract(t *testing.T) {
 			// phone contact exercises the "new user requires roles" branch.
 			name:       "empty roles for an unknown user are rejected",
 			body:       `{"phoneNumber":"6281234567890","roles":[]}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			// phonenumbers.Parse panics on this RFC3966 shape before v1.8.1
+			// (GHSA-374v-j3m9-frpm). Digit normalization keeps the markers away
+			// from the library and length validation rejects what is left.
+			name:       "rfc3966 crafted phone is rejected",
+			body:       `{"phoneNumber":"5;phone-context=+1;tel:x","roles":["Patient"]}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			// One digit past the E.164 maximum: rejected before any phone handling.
+			name:       "sixteen digit phone is rejected",
+			body:       `{"phoneNumber":"6281234567890123","roles":["Patient"]}`,
 			wantStatus: http.StatusBadRequest,
 		},
 	}
