@@ -9,6 +9,36 @@ Onboarding is operator-approved. The Konsulin operator creates your party and is
 - `APP_PARTY_ENROLLMENT_TOKEN` (single-use; expiry TBD with the operator)
 - `APP_AUTOMATION_PARTY_ID`
 
+## Register the party with the gateway
+
+Registration is operator-only (`POST /v1/admin/parties`). Two of the values come from this deployment, not from the operator. Both are deployment facts, not environment variables: they derive from your public host plus `APP_ENDPOINT_PREFIX` and `APP_VERSION`.
+
+- `endpoints.health` — `https://<backend-public-host>/health`. Root liveness: unversioned, unauthenticated, must answer 2xx. The gateway probes it with a single `GET` (no path suffix) before minting approvals and before treating webhooks as deliverable, so a wrong value breaks referrals, not just monitoring.
+- `endpoints.callbacks` — `https://<backend-public-host>/api/v1/federation/events`. The inbound federation callback: it receives the gateway's `ks-event+jwt` events (`settlement-notification`, `service-result`, `payment-required`, `service-receipt`). The gateway POSTs to this URL verbatim and appends no path, so register the full path. It follows `APP_ENDPOINT_PREFIX` (default `api`) and `APP_VERSION` (default `v1`); change either and the registered URL changes with it. Per-listing invocation endpoints (`/api/v1/federation/deliveries/{listing}`) belong to the listing's `endpoint_url` when you enlist, not to this map.
+
+```bash
+curl -X POST "<gateway-url>/v1/admin/parties" \
+  -H "Authorization: Bearer <adminJwt>" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: create-party-ksln-be-$(date +%s)" \
+  -d '{
+    "org_name": "Konsulin Backend",
+    "org_identifier": "ksln-be",
+    "tier": "konsulin",
+    "endpoints": {
+      "health": "https://<backend-public-host>/health",
+      "callbacks": "https://<backend-public-host>/api/v1/federation/events"
+    }
+  }'
+# 200 {"party_id": "...", "state": "awaiting_key"}
+```
+
+- `Idempotency-Key` is required on the create call; the admin token comes from `POST <gateway-url>/v1/admin/login`.
+- `tier` is `konsulin` (every non-study capability at enroll) or `authorized` (no `listing:enlist`, which breaks the federation-pepper fetch and listing enlistment).
+- Both URLs must be public `https`: the gateway rejects non-https and private, loopback or metadata hosts at create time (`invalid_endpoint`), so a local `http://localhost` URL cannot be registered.
+
+Next step: issue the single-use token with `POST <gateway-url>/v1/admin/parties/{party_id}/enrollment-token` and deliver it out of band as `APP_PARTY_ENROLLMENT_TOKEN`. The backend redeems it at boot; remove it from Coolify afterwards (see the Coolify flow below).
+
 ## Coolify flow
 
 1. Locally run `mise run gateway --init`. Copy the two private keys (`APP_PARTY_PRIVATE_KEY`, `APP_PARTY_ENC_PRIVATE_KEY`) straight into Coolify. Keys print to stdout only.
