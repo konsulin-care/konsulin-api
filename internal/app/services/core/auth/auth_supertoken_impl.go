@@ -211,7 +211,7 @@ func (uc *authUsecase) lookupUserForCreateCode(email *string, phoneNumber *strin
 	if email != nil {
 		userEmail = *email
 
-		userRecord, err = passwordless.GetUserByEmail(uc.InternalConfig.Supertoken.KonsulinTenantID, userEmail)
+		userRecord, err = passwordless.GetUserByEmail(uc.InternalConfig.Supertoken.KonsulinTenantID, userEmail, utils.CoreCallContext())
 		if err != nil {
 			uc.Log.Error("authUsecase.SupertokenCreateCode failed to fetch user by email",
 				zap.String("email", userEmail),
@@ -222,7 +222,7 @@ func (uc *authUsecase) lookupUserForCreateCode(email *string, phoneNumber *strin
 	} else if phoneNumber != nil {
 		userPhoneNumber = normalizedPhoneNumber
 
-		userRecord, err = passwordless.GetUserByPhoneNumber(uc.InternalConfig.Supertoken.KonsulinTenantID, userPhoneNumber)
+		userRecord, err = passwordless.GetUserByPhoneNumber(uc.InternalConfig.Supertoken.KonsulinTenantID, userPhoneNumber, utils.CoreCallContext())
 		if err != nil {
 			uc.Log.Error("authUsecase.SupertokenCreateCode failed to fetch user by phone number",
 				zap.String("phone_number", userPhoneNumber),

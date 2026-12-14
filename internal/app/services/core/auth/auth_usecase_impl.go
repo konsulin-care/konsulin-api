@@ -108,12 +108,12 @@ func (uc *authUsecase) handlePhoneMagicLink(ctx context.Context, request *reques
 		return err
 	}
 
-	plessResponse, err := passwordless.SignInUpByPhoneNumber(uc.InternalConfig.Supertoken.KonsulinTenantID, phoneDigits)
+	plessResponse, err := passwordless.SignInUpByPhoneNumber(uc.InternalConfig.Supertoken.KonsulinTenantID, phoneDigits, utils.CoreCallContext())
 	if err != nil {
 		return logAndCreateLinkError(uc.Log, "Failed to create user account (phone)", requestID, err, start)
 	}
 
-	inviteLink, err := passwordless.CreateMagicLinkByPhoneNumber(uc.InternalConfig.Supertoken.KonsulinTenantID, phoneDigits)
+	inviteLink, err := passwordless.CreateMagicLinkByPhoneNumber(uc.InternalConfig.Supertoken.KonsulinTenantID, phoneDigits, utils.CoreCallContext())
 	if err != nil {
 		return logAndCreateLinkError(uc.Log, "Failed to generate magic link (phone)", requestID, err, start)
 	}
@@ -162,12 +162,12 @@ func (uc *authUsecase) handleEmailMagicLink(ctx context.Context, request *reques
 	start := time.Now()
 	requestID, _ := ctx.Value(constvars.CONTEXT_REQUEST_ID_KEY).(string)
 
-	plessResponse, err := passwordless.SignInUpByEmail(uc.InternalConfig.Supertoken.KonsulinTenantID, request.Email)
+	plessResponse, err := passwordless.SignInUpByEmail(uc.InternalConfig.Supertoken.KonsulinTenantID, request.Email, utils.CoreCallContext())
 	if err != nil {
 		return logAndCreateLinkError(uc.Log, "Failed to create user account", requestID, err, start)
 	}
 
-	inviteLink, err := passwordless.CreateMagicLinkByEmail(uc.InternalConfig.Supertoken.KonsulinTenantID, request.Email)
+	inviteLink, err := passwordless.CreateMagicLinkByEmail(uc.InternalConfig.Supertoken.KonsulinTenantID, request.Email, utils.CoreCallContext())
 	if err != nil {
 		return logAndCreateLinkError(uc.Log, "Failed to generate magic link", requestID, err, start)
 	}
@@ -550,7 +550,7 @@ func (uc *authUsecase) CheckUserExists(ctx context.Context, email string) (*cont
 		zap.String("email", email),
 	)
 
-	user, err := passwordless.GetUserByEmail(uc.InternalConfig.Supertoken.KonsulinTenantID, email)
+	user, err := passwordless.GetUserByEmail(uc.InternalConfig.Supertoken.KonsulinTenantID, email, utils.CoreCallContext())
 	if err != nil {
 		uc.Log.Error("authUsecase.CheckUserExists supertokens error get user by email",
 			zap.String(constvars.LoggingRequestIDKey, requestID),
@@ -597,7 +597,7 @@ func (uc *authUsecase) CheckUserExistsByPhone(ctx context.Context, phone string)
 		return nil, err
 	}
 
-	user, err := passwordless.GetUserByPhoneNumber(uc.InternalConfig.Supertoken.KonsulinTenantID, phoneDigits)
+	user, err := passwordless.GetUserByPhoneNumber(uc.InternalConfig.Supertoken.KonsulinTenantID, phoneDigits, utils.CoreCallContext())
 	if err != nil {
 		uc.Log.Error("authUsecase.CheckUserExistsByPhone supertokens error get user by phone",
 			zap.String(constvars.LoggingRequestIDKey, requestID),
