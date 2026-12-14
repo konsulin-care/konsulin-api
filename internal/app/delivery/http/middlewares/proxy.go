@@ -437,6 +437,7 @@ func (m *Middlewares) writeBridgeResponse(w http.ResponseWriter, resp *http.Resp
 	}
 	w.Header().Set("Content-Length", strconv.Itoa(len(finalBody)))
 	w.WriteHeader(resp.StatusCode)
+	// nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- finalBody is FHIR JSON fetched from Blaze and must not be HTML-escaped.
 	if _, err := w.Write(finalBody); err != nil {
 		m.Log.Warn("failed writing response body", zap.Error(err))
 	}

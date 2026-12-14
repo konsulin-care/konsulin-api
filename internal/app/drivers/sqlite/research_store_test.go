@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -200,11 +201,22 @@ func (s *ResearchStore) tableNames(ctx context.Context) ([]string, error) {
 	return names, rows.Err()
 }
 
+// tableColumnStatements maps known table names to complete literal PRAGMA
+// statements so no SQL is ever assembled at runtime.
+var tableColumnStatements = map[string]string{
+	"research_resources":  `PRAGMA table_info(research_resources)`,
+	"research_watermarks": `PRAGMA table_info(research_watermarks)`,
+}
+
 // columnNames lists the column names of one table in the store's database.
 // Parameters: ctx is the query context, table is the table name.
 // Returns: the column names and any query error.
 func (s *ResearchStore) columnNames(ctx context.Context, table string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `PRAGMA table_info(`+table+`)`)
+	stmt, ok := tableColumnStatements[table]
+	if !ok {
+		return nil, fmt.Errorf("unknown table %q", table)
+	}
+	rows, err := s.db.QueryContext(ctx, stmt)
 	if err != nil {
 		return nil, err
 	}
