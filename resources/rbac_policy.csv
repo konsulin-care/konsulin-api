@@ -136,6 +136,7 @@ p, Researcher, GET, /api/v1/research/requests
 p, Researcher, POST, /api/v1/research/requests
 p, Researcher, GET, /api/v1/research/researchers
 p, Researcher, POST, /api/v1/research/researchers
+p, Researcher, POST, /api/v1/research/organizations
 p, Superadmin, POST, /fhir/Appointment
 p, Superadmin, PUT, /fhir/Condition
 p, Superadmin, GET, /fhir/HealthcareService

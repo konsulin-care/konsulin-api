@@ -328,3 +328,37 @@ func TestRBACPolicy_ResearchDatabank(t *testing.T) {
 		})
 	}
 }
+
+// TestRBACPolicy_ResearchOrganizations asserts the study-party organization
+// create matrix: only a Researcher may POST the new endpoint, and the FHIR
+// Organization create stays Superadmin-only.
+func TestRBACPolicy_ResearchOrganizations(t *testing.T) {
+	enf := testEnforcer(t)
+
+	cases := []struct {
+		name   string
+		role   string
+		method string
+		path   string
+		want   bool
+	}{
+		{"researcher post organizations", constvars.KonsulinRoleResearcher, http.MethodPost, "/api/v1/research/organizations", true},
+		{"researcher get organizations", constvars.KonsulinRoleResearcher, http.MethodGet, "/api/v1/research/organizations", false},
+		{"researcher put organizations", constvars.KonsulinRoleResearcher, http.MethodPut, "/api/v1/research/organizations", false},
+		{"researcher delete organizations", constvars.KonsulinRoleResearcher, http.MethodDelete, "/api/v1/research/organizations", false},
+		{"guest post organizations", constvars.KonsulinRoleGuest, http.MethodPost, "/api/v1/research/organizations", false},
+		{"patient post organizations", constvars.KonsulinRolePatient, http.MethodPost, "/api/v1/research/organizations", false},
+		{"practitioner post organizations", constvars.KonsulinRolePractitioner, http.MethodPost, "/api/v1/research/organizations", false},
+		{"clinic admin post organizations", constvars.KonsulinRoleClinicAdmin, http.MethodPost, "/api/v1/research/organizations", false},
+		{"superadmin post organizations", constvars.KonsulinRoleSuperadmin, http.MethodPost, "/api/v1/research/organizations", false},
+		{"researcher post fhir organization", constvars.KonsulinRoleResearcher, http.MethodPost, "/fhir/Organization", false},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ok, err := enf.Enforce(c.role, c.method, c.path)
+			assert.NoError(t, err)
+			assert.Equal(t, c.want, ok, "Enforce(%q, %q, %s)", c.role, c.method, c.path)
+		})
+	}
+}
