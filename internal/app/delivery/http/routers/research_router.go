@@ -40,10 +40,10 @@ func attachResearchRouter(router chi.Router, mw *middlewares.Middlewares, ctrls 
 	r.Get("/federation/research/exports/downloads/{token}", ctrls.DownloadExport)
 }
 
-// attachResearcherRoutes registers the collaborating-researcher lookup and
-// invite routes with an independent per-caller rate limit each. The limiter is
-// skipped when the middleware set or its configuration is absent so the routes
-// still work in a minimal standalone wiring.
+// attachResearcherRoutes registers the collaborating-researcher lookup, invite
+// and study-party organization routes with an independent per-caller rate limit
+// each. The limiter is skipped when the middleware set or its configuration is
+// absent so the routes still work in a minimal standalone wiring.
 // Parameters: router is the chi subrouter, mw the middleware set, ctrls the
 // research controller.
 // Returns: nothing; never panics.
@@ -51,6 +51,7 @@ func attachResearcherRoutes(router chi.Router, mw *middlewares.Middlewares, ctrl
 	if mw == nil || mw.InternalConfig == nil {
 		router.Get("/research/researchers", ctrls.LookupResearcher)
 		router.Post("/research/researchers", ctrls.InviteResearcher)
+		router.Post("/research/organizations", ctrls.CreateOrganizations)
 		return
 	}
 	research := mw.InternalConfig.Research
@@ -58,4 +59,6 @@ func attachResearcherRoutes(router chi.Router, mw *middlewares.Middlewares, ctrl
 		Get("/research/researchers", ctrls.LookupResearcher)
 	router.With(mw.PerCallerLimit(research.ResearcherInviteRateLimit, time.Minute)).
 		Post("/research/researchers", ctrls.InviteResearcher)
+	router.With(mw.PerCallerLimit(research.ResearcherInviteRateLimit, time.Minute)).
+		Post("/research/organizations", ctrls.CreateOrganizations)
 }

@@ -272,9 +272,9 @@ Known limitations, consciously accepted:
 
 ### Researcher invites and affiliations
 
-Two Researcher-only endpoints let the research study form add collaborating
-researchers by email. Both return raw JSON (no `{success,message,data}`
-envelope); errors use the standard error envelope.
+Three Researcher-only endpoints let the research study form add collaborating
+researchers and study-party organizations. All return raw JSON (no
+`{success,message,data}` envelope); errors use the standard error envelope.
 
 - `GET /api/v1/research/researchers?email=<email>` looks up an exact,
   case-insensitive, trimmed email. It returns
@@ -301,12 +301,23 @@ envelope); errors use the standard error envelope.
   is sent only when the account was created or gained the Researcher role; an
   existing researcher that only gains an affiliation gets no email, and an
   unavailable sender is reported as `invited=false` with HTTP 200.
+- `POST /api/v1/research/organizations` stores the study-party organizations a
+  study write will reference. It accepts up to 20 client-keyed entries and
+  builds every FHIR Organization body server-side from the allow-listed fields
+  (`active`, `name`, `alias`, `identifier`, `address{city,country}`, work
+  `telecom`). A `rorId` entry is deduplicated by
+  `identifier=https://ror.org|<rorId>` and upserted under the deterministic id
+  `Organization/ror-<rorId>` via Blaze update-as-create, so independent callers
+  converge on the same resource; an entry without a `rorId` is always created
+  with a fresh server-assigned id. The raw answer is
+  `{"resolved":{"<key>":"<organizationId>"}}`.
 
 The routes are gated by a per-caller (uid, IP fallback) httprate limiter with
 independent fixed one-minute windows: `APP_RESEARCHER_LOOKUP_RATE_LIMIT`
-(default 30) and `APP_RESEARCHER_INVITE_RATE_LIMIT` (default 10) per minute.
-Like the global limiter, it is in-memory and therefore per process. Part C
-(overwriting `ResearchStudy.contact` with the PI email) is deferred.
+(default 30) for the lookup and `APP_RESEARCHER_INVITE_RATE_LIMIT` (default 10)
+for both the invite and organization-create writes. Like the global limiter, it
+is in-memory and therefore per process. Part C (overwriting
+`ResearchStudy.contact` with the PI email) is deferred.
 
 ### Adding a new resource type
 
