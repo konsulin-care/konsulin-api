@@ -48,6 +48,30 @@ Next step: issue the single-use token with `POST <gateway-url>/v1/admin/parties/
 
 Plain-http gateway URLs fail in any non-dev `APP_ENV`, production included.
 
+## Environment variables for federation mode
+
+Federation mode is on when `APP_GATEWAY_URL` is non-empty; leaving it empty runs the backend standalone with every `APP_PARTY_*` variable ignored. `mise run verify <file> --federation` enforces the rules below offline.
+
+Required:
+
+- `APP_ENV` — `production` in a deployment. A dev-like value relaxes the https rule and the secret checks.
+- `APP_GATEWAY_URL` — gateway base URL; `https://` outside a dev-like `APP_ENV`.
+- `APP_PARTY_ID` — the `party_id` returned by the create call.
+- `APP_PARTY_PRIVATE_KEY` — Ed25519 seed; printed once by `mise run gateway --init`.
+- `APP_PARTY_ENC_PRIVATE_KEY` — base64 raw 32-byte X25519 key; opens sealed envelopes.
+- `APP_AUTOMATION_PARTY_ID` — from the operator.
+- Non-dev baseline, required by any deployment: `APP_JWT_SECRET`, `REDIS_PASSWORD`, `SUPERTOKEN_API_KEY`.
+
+First startup only:
+
+- `APP_PARTY_ENROLLMENT_TOKEN` — single-use. The backend redeems it at boot and retries in the background until the party is enrolled. Remove it from Coolify once enrollment succeeds; an expired token needs an operator reissue.
+
+Optional:
+
+- `APP_PARTY_NEXT_PRIVATE_KEY`, `APP_PARTY_NEXT_ENC_PRIVATE_KEY` — the next keypair, read only by `party rotate`.
+- `APP_PEPPER` — manual fallback for the federation pepper; the sealed `APP_DATA_DIR/federation-pepper.jwe` takes precedence and `APP_DATA_DIR` must be a persistent volume (see below).
+- `APP_ENDPOINT_PREFIX` (default `api`) and `APP_VERSION` (default `v1`) — they build the callback path. Changing either changes the registered `endpoints.callbacks` URL, so update the party registration in step.
+
 ## Reading verify output
 
 `mise run verify` checks whether the given `.env` can boot the system. Only `FAIL`/`WARN` lines and the exit status are verification results.
