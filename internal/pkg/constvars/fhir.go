@@ -135,6 +135,10 @@ const (
 // ResearchStudy party constants. Collaborators are carried in the FHIR R5
 // ResearchStudy.associatedParty extension (as defined by the FHIR R5
 // ResearchStudy structure), and mirrored into meta.tag so Blaze can index them.
+//
+// The konsulin.care/fhir/CodeSystem values below are FHIR canonical identifiers,
+// not endpoints: they are never dereferenced over HTTP, and their scheme must
+// stay http:// because changing it would change stored tag identity in Blaze.
 const (
 	// FhirResearchStudyAssociatedPartyExtensionURL is the root extension URL
 	// holding one entry per study party.
@@ -148,12 +152,12 @@ const (
 
 	// FhirResearchStudyCollaboratorOrganizationTagSystem indexes a
 	// collaborating Organization (tag code = bare Organization id).
-	FhirResearchStudyCollaboratorOrganizationTagSystem = "http://konsulin.care/fhir/CodeSystem/research-collaborator-organization"
+	FhirResearchStudyCollaboratorOrganizationTagSystem = "http://konsulin.care/fhir/CodeSystem/research-collaborator-organization" //NOSONAR
 	// FhirResearchStudyCollaboratorPractitionerRoleTagSystem indexes a
 	// collaborating PractitionerRole (tag code = bare PractitionerRole id).
-	FhirResearchStudyCollaboratorPractitionerRoleTagSystem = "http://konsulin.care/fhir/CodeSystem/research-collaborator-practitioner-role"
+	FhirResearchStudyCollaboratorPractitionerRoleTagSystem = "http://konsulin.care/fhir/CodeSystem/research-collaborator-practitioner-role" //NOSONAR
 	// FhirResearchRecruitedByOrganizationTagSystem tags a ResearchSubject (and
 	// every research QuestionnaireResponse) with the Organization id the
 	// participant was recruited through.
-	FhirResearchRecruitedByOrganizationTagSystem = "http://konsulin.care/fhir/CodeSystem/research-recruited-by-organization"
+	FhirResearchRecruitedByOrganizationTagSystem = "http://konsulin.care/fhir/CodeSystem/research-recruited-by-organization" //NOSONAR
 )
