@@ -19,6 +19,14 @@ type accountDeletionService struct {
 
 // NewUserAccountDeleter returns an UserAccountDeleter backed by the
 // SuperTokens Go SDK. deleteFn is injectable for tests.
+//
+// The wiring deliberately passes supertokens.DeleteUser unwrapped: unlike the
+// passwordless, userroles and session recipe helpers, DeleteUser(userId string)
+// exposes no userContext parameter, so the SDK builds an empty user context
+// internally and still writes its process-global querier cache tag
+// unsynchronised. utils.CoreCallContext cannot reach this call, and it is left
+// as-is rather than wrapped in a package mutex that would not cover the other
+// writers. It fires once per account purge.
 func NewUserAccountDeleter(logger *zap.Logger) contracts.UserAccountDeleter {
 	return &accountDeletionService{
 		log:      logger,
