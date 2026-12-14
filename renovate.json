@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:best-practices"],
+  "extends": ["config:best-practices", "security:gomodIndirectSecurityUpdates"],
   "timezone": "Asia/Jakarta",
   "schedule": ["before 6am on monday"],
   "semanticCommits": "enabled",
@@ -10,6 +10,11 @@
   "dependencyDashboard": true,
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "addLabels": ["security"]
+  },
   "postUpdateOptions": ["gomodTidy", "gomodUpdateImportPaths"],
   "packageRules": [
     {
@@ -24,12 +29,6 @@
       "matchManagers": ["gomod"],
       "matchDepTypes": ["require", "tool"],
       "constraintsFiltering": "strict"
-    },
-    {
-      "description": "Skip go.mod indirect deps (they move with direct deps via go mod tidy)",
-      "matchManagers": ["gomod"],
-      "matchDepTypes": ["indirect"],
-      "enabled": false
     },
     {
       "description": "Local agent tooling, not product dependencies",
