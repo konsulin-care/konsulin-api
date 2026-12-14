@@ -34,6 +34,11 @@ func (f *fakeResearcherDirectory) Invite(_ context.Context, _ researchers.Invite
 	return &researchers.InviteResult{}, nil
 }
 
+// CreateOrganizations is unused by the lookup tests; it satisfies ResearcherDirectory.
+func (f *fakeResearcherDirectory) CreateOrganizations(_ context.Context, _ []researchers.OrganizationCreateInput) (*researchers.OrganizationCreateResult, error) {
+	return &researchers.OrganizationCreateResult{}, nil
+}
+
 // serveLookup mounts the lookup handler and runs one request.
 func serveLookup(t *testing.T, ctrl *ResearchController, req *http.Request) *httptest.ResponseRecorder {
 	t.Helper()

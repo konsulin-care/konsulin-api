@@ -35,6 +35,11 @@ func (f *fakeResearcherInviter) Invite(_ context.Context, input researchers.Invi
 	return f.result, f.err
 }
 
+// CreateOrganizations is unused by the invite tests; it satisfies ResearcherDirectory.
+func (f *fakeResearcherInviter) CreateOrganizations(_ context.Context, _ []researchers.OrganizationCreateInput) (*researchers.OrganizationCreateResult, error) {
+	return &researchers.OrganizationCreateResult{}, nil
+}
+
 // serveInvite mounts the invite handler and runs one request.
 func serveInvite(t *testing.T, ctrl *ResearchController, req *http.Request) *httptest.ResponseRecorder {
 	t.Helper()
