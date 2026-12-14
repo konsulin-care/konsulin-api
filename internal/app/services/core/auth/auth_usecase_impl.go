@@ -241,7 +241,7 @@ func logErrorAndReturn(log *zap.Logger, requestID, msg string, err error) error 
 // assignMagicLinkRoles assigns SuperTokens roles to a user during magic link creation.
 func assignMagicLinkRoles(_ context.Context, uc *authUsecase, requestID, userID string, roles []string, start time.Time) error {
 	for _, role := range roles {
-		response, err := userroles.AddRoleToUser(uc.InternalConfig.Supertoken.KonsulinTenantID, userID, role, nil)
+		response, err := userroles.AddRoleToUser(uc.InternalConfig.Supertoken.KonsulinTenantID, userID, role, utils.CoreCallContext())
 		if err != nil {
 			_ = logAndCreateLinkError(uc.Log, "Failed to assign role to user", requestID, err, start)
 			return err

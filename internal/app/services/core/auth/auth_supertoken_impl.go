@@ -193,7 +193,7 @@ func initializeRoles() {
 		constvars.KonsulinRoleSuperadmin,
 	}
 	for _, name := range roleNames {
-		resp, err := userroles.CreateNewRoleOrAddPermissions(name, []string{}, nil)
+		resp, err := userroles.CreateNewRoleOrAddPermissions(name, []string{}, utils.CoreCallContext())
 		if err != nil {
 			log.Println("Error creating", name, "role", zap.Error(err))
 			continue
@@ -240,7 +240,7 @@ func (uc *authUsecase) lookupUserForCreateCode(email *string, phoneNumber *strin
 
 	if userRecord != nil {
 		userID = userRecord.ID
-		userRolesResp, rErr := userroles.GetRolesForUser(uc.InternalConfig.Supertoken.KonsulinTenantID, userRecord.ID)
+		userRolesResp, rErr := userroles.GetRolesForUser(uc.InternalConfig.Supertoken.KonsulinTenantID, userRecord.ID, utils.CoreCallContext())
 		if rErr != nil {
 			uc.Log.Error("authUsecase.SupertokenCreateCode failed to fetch user roles by user ID",
 				zap.String("user_id", userRecord.ID),
@@ -292,7 +292,7 @@ func (uc *authUsecase) buildPasswordlessCreateCodeOverride(originalCreateCode fu
 
 // resolveRolesForConsumeCode fetches user roles, adding the Patient role if none exist.
 func (uc *authUsecase) resolveRolesForConsumeCode(userID string) ([]string, error) {
-	rolesResp, err := userroles.GetRolesForUser(uc.InternalConfig.Supertoken.KonsulinTenantID, userID)
+	rolesResp, err := userroles.GetRolesForUser(uc.InternalConfig.Supertoken.KonsulinTenantID, userID, utils.CoreCallContext())
 	if err != nil {
 		uc.Log.Error("authUsecase.SupertokenConsumeCode supertokens error get roles for user by tenantID & UserID",
 			zap.Error(err),
@@ -314,7 +314,7 @@ func (uc *authUsecase) resolveRolesForConsumeCode(userID string) ([]string, erro
 			uc.InternalConfig.Supertoken.KonsulinTenantID,
 			userID,
 			constvars.KonsulinRolePatient,
-			nil,
+			utils.CoreCallContext(),
 		)
 		if err != nil {
 			uc.Log.Error("authUsecase.SupertokenConsumeCode error adding role to user",
@@ -332,7 +332,7 @@ func (uc *authUsecase) resolveRolesForConsumeCode(userID string) ([]string, erro
 			return nil, errors.New("unexpected nil response when initializing user roles after consume code")
 		}
 
-		newUserRolesResp, err := userroles.GetRolesForUser(uc.InternalConfig.Supertoken.KonsulinTenantID, userID)
+		newUserRolesResp, err := userroles.GetRolesForUser(uc.InternalConfig.Supertoken.KonsulinTenantID, userID, utils.CoreCallContext())
 		if err != nil {
 			uc.Log.Error("authUsecase.SupertokenConsumeCode error getting roles for user",
 				zap.Error(err),
@@ -443,7 +443,7 @@ func buildAccessTokenPayload(userID, tenantId string, payload map[string]interfa
 		}
 		return
 	}
-	rolesResp, err := userroles.GetRolesForUser(tenantId, userID)
+	rolesResp, err := userroles.GetRolesForUser(tenantId, userID, utils.CoreCallContext())
 	if err == nil && rolesResp.OK != nil {
 		roles := make([]interface{}, len(rolesResp.OK.Roles))
 		for i, role := range rolesResp.OK.Roles {
@@ -548,7 +548,7 @@ func (uc *authUsecase) buildPasswordlessConsumeCodeOverride(originalConsumeCode 
 
 		user := response.OK.User
 
-		rolesResp, err := userroles.GetRolesForUser(uc.InternalConfig.Supertoken.KonsulinTenantID, user.ID)
+		rolesResp, err := userroles.GetRolesForUser(uc.InternalConfig.Supertoken.KonsulinTenantID, user.ID, utils.CoreCallContext())
 		if err != nil {
 			uc.Log.Error("authUsecase.SupertokenConsumeCode supertokens error get roles for user by tenantID & UserID",
 				zap.Error(err),
