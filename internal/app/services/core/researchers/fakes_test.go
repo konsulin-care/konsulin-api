@@ -2,6 +2,7 @@ package researchers
 
 import (
 	"context"
+	"sync"
 
 	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/dto/requests"
@@ -216,8 +217,11 @@ type identifierOrgLookup struct {
 	Value  string
 }
 
-// fakeOrganizationFhirClient is an in-memory OrganizationFhirClient.
+// fakeOrganizationFhirClient is an in-memory OrganizationFhirClient. The
+// mutex guards the maps and call logs so concurrent use cases can share one
+// fake store in the idempotency tests.
 type fakeOrganizationFhirClient struct {
+	mu              sync.Mutex
 	byID            map[string]*fhir_dto.Organization
 	byIdentifier    map[string][]fhir_dto.Organization
 	byIDErr         error
@@ -225,6 +229,7 @@ type fakeOrganizationFhirClient struct {
 	byIDCalls       []string
 	identifierCalls []identifierOrgLookup
 	createCalls     []fhir_dto.Organization
+	updateCalls     []fhir_dto.Organization
 	createdID       string
 }
 
@@ -235,6 +240,8 @@ func (f *fakeOrganizationFhirClient) FindAll(_ context.Context, _ string, _ stri
 
 // FindOrganizationByID returns the configured organization for the id.
 func (f *fakeOrganizationFhirClient) FindOrganizationByID(_ context.Context, organizationID string) (*fhir_dto.Organization, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.byIDCalls = append(f.byIDCalls, organizationID)
 	if f.byIDErr != nil {
 		return nil, f.byIDErr
@@ -242,14 +249,25 @@ func (f *fakeOrganizationFhirClient) FindOrganizationByID(_ context.Context, org
 	return f.byID[organizationID], nil
 }
 
-// Update returns the organization unchanged.
+// Update records the upsert and stores the organization by id, mirroring the
+// update-as-create behavior of the FHIR server.
 func (f *fakeOrganizationFhirClient) Update(_ context.Context, organization fhir_dto.Organization) (*fhir_dto.Organization, error) {
-	return &organization, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.updateCalls = append(f.updateCalls, organization)
+	if f.byID == nil {
+		f.byID = map[string]*fhir_dto.Organization{}
+	}
+	stored := organization
+	f.byID[organization.ID] = &stored
+	return &stored, nil
 }
 
 // Create records the created organization and returns it, stamped with the
 // configured id when one is set.
 func (f *fakeOrganizationFhirClient) Create(_ context.Context, organization fhir_dto.Organization) (*fhir_dto.Organization, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.createdID != "" {
 		organization.ID = f.createdID
 	}
@@ -259,6 +277,8 @@ func (f *fakeOrganizationFhirClient) Create(_ context.Context, organization fhir
 
 // FindByIdentifier returns the configured matches for system|value.
 func (f *fakeOrganizationFhirClient) FindByIdentifier(_ context.Context, system, value string) ([]fhir_dto.Organization, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.identifierCalls = append(f.identifierCalls, identifierOrgLookup{System: system, Value: value})
 	if f.identifierErr != nil {
 		return nil, f.identifierErr

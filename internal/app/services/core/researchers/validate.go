@@ -32,12 +32,13 @@ var (
 // invite. An entry either references an existing organization by id, by ROR
 // id, or describes a new organization by name.
 type OrganizationInput struct {
-	ID      string `json:"id,omitempty"`
-	RorID   string `json:"rorId,omitempty"`
-	Name    string `json:"name,omitempty"`
-	City    string `json:"city,omitempty"`
-	Country string `json:"country,omitempty"`
-	Website string `json:"website,omitempty"`
+	ID      string   `json:"id,omitempty"`
+	RorID   string   `json:"rorId,omitempty"`
+	Name    string   `json:"name,omitempty"`
+	Aliases []string `json:"aliases,omitempty"`
+	City    string   `json:"city,omitempty"`
+	Country string   `json:"country,omitempty"`
+	Website string   `json:"website,omitempty"`
 }
 
 // NormalizeEmail trims surrounding whitespace and lowercases the email, then
