@@ -72,6 +72,13 @@ func TestValidateCollaboratorIndex(t *testing.T) {
 			body: collaboratorStudy([]string{"Organization/org-1"}, nil, []string{orgTag + "|org-1"}),
 		},
 		{
+			name: "real organization ids from the organization-create endpoint validate with matching tags",
+			body: collaboratorStudy(
+				[]string{"Organization/ror-0116zj450", "Organization/DITH27EVB2RGWTBL"}, nil,
+				[]string{orgTag + "|ror-0116zj450", orgTag + "|DITH27EVB2RGWTBL"},
+			),
+		},
+		{
 			name: "practitioner role collaborator mirrored into the role tag",
 			body: collaboratorStudy([]string{"PractitionerRole/role-1"}, nil, []string{roleTag + "|role-1"}),
 		},
