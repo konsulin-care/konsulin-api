@@ -605,7 +605,7 @@ func enforceRBAC(ctx context.Context, e *casbin.SyncedEnforcer, req rbacRequest,
 			return nil
 		}
 	}
-	return fmt.Errorf("forbidden")
+	return &rbacDeniedError{err: errors.New("forbidden")}
 }
 
 // isFHIRIdentityRole reports whether the role carries a FHIR identity that the

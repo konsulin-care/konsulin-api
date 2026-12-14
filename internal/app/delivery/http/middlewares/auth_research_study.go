@@ -24,6 +24,16 @@ const errClientStudyIndexMismatch = "the study's collaborator tags do not match 
 // (403). It wraps the ownership engine's ErrStudyWriteForbidden.
 type studyWriteDeniedError struct{ err error }
 
+// rbacDeniedError marks a request no session role is authorized to perform
+// (403). It keeps a policy/ownership denial distinct from an identity failure.
+type rbacDeniedError struct{ err error }
+
+// Error returns the underlying rejection message.
+func (e *rbacDeniedError) Error() string { return e.err.Error() }
+
+// Unwrap exposes the wrapped rejection for errors.Is/errors.As.
+func (e *rbacDeniedError) Unwrap() error { return e.err }
+
 // Error returns the underlying ownership error message.
 func (e *studyWriteDeniedError) Error() string { return e.err.Error() }
 
@@ -49,6 +59,11 @@ func (e *studyIndexMismatchError) Unwrap() error { return e.err }
 // Parameters: err is the rejection returned by the auth checks.
 // Returns: the error to hand to utils.BuildErrorResponse.
 func authErrorResponse(err error) error {
+	var rbacDenied *rbacDeniedError
+	if errors.As(err, &rbacDenied) {
+		return exceptions.BuildNewCustomError(err, constvars.StatusForbidden,
+			constvars.ErrClientNotAuthorized, "forbidden")
+	}
 	var mismatch *studyIndexMismatchError
 	if errors.As(err, &mismatch) {
 		return exceptions.BuildNewCustomError(err, constvars.StatusUnprocessableEntity,
