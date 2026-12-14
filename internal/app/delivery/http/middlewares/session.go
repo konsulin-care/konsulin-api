@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/utils"
 
 	"github.com/supertokens/supertokens-golang/recipe/session"
 	"github.com/supertokens/supertokens-golang/recipe/session/sessmodels"
@@ -21,7 +22,7 @@ type supertokensSessions struct{}
 
 // Get verifies the request session through SuperTokens, honouring required.
 func (supertokensSessions) Get(r *http.Request, w http.ResponseWriter, required bool) (sessmodels.SessionContainer, error) {
-	return session.GetSession(r, w, &sessmodels.VerifySessionOptions{SessionRequired: &required})
+	return session.GetSession(r, w, &sessmodels.VerifySessionOptions{SessionRequired: &required}, utils.CoreCallContext())
 }
 
 // DefaultSessionReader returns the SuperTokens-backed session reader.

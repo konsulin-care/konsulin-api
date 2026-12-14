@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/konsulin-care/konsulin-api/internal/pkg/utils"
+
 	"github.com/supertokens/supertokens-golang/recipe/passwordless"
 	"github.com/supertokens/supertokens-golang/recipe/userroles"
 )
@@ -25,7 +27,7 @@ func NewSupertokensIdentity(tenantID string) Identity {
 
 // GetUserByEmail returns the account for the email, or nil when unknown.
 func (i *supertokensIdentity) GetUserByEmail(email string) (*Account, error) {
-	user, err := passwordless.GetUserByEmail(i.tenantID, email)
+	user, err := passwordless.GetUserByEmail(i.tenantID, email, utils.CoreCallContext())
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +40,7 @@ func (i *supertokensIdentity) GetUserByEmail(email string) (*Account, error) {
 // SignInUp returns the existing or newly created account and whether it was
 // created by this call.
 func (i *supertokensIdentity) SignInUp(email string) (Account, bool, error) {
-	response, err := passwordless.SignInUpByEmail(i.tenantID, email)
+	response, err := passwordless.SignInUpByEmail(i.tenantID, email, utils.CoreCallContext())
 	if err != nil {
 		return Account{}, false, err
 	}
@@ -47,7 +49,7 @@ func (i *supertokensIdentity) SignInUp(email string) (Account, bool, error) {
 
 // Roles returns the role names held by the user.
 func (i *supertokensIdentity) Roles(userID string) ([]string, error) {
-	response, err := userroles.GetRolesForUser(i.tenantID, userID)
+	response, err := userroles.GetRolesForUser(i.tenantID, userID, utils.CoreCallContext())
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +61,7 @@ func (i *supertokensIdentity) Roles(userID string) ([]string, error) {
 
 // AddRole grants the role to the user, turning an unknown role into an error.
 func (i *supertokensIdentity) AddRole(userID, role string) error {
-	response, err := userroles.AddRoleToUser(i.tenantID, userID, role, nil)
+	response, err := userroles.AddRoleToUser(i.tenantID, userID, role, utils.CoreCallContext())
 	if err != nil {
 		return err
 	}
@@ -74,5 +76,5 @@ func (i *supertokensIdentity) AddRole(userID, role string) error {
 
 // CreateMagicLink returns a magic-link token/URL for the email.
 func (i *supertokensIdentity) CreateMagicLink(email string) (string, error) {
-	return passwordless.CreateMagicLinkByEmail(i.tenantID, email)
+	return passwordless.CreateMagicLinkByEmail(i.tenantID, email, utils.CoreCallContext())
 }
