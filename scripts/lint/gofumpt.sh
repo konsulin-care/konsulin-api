@@ -60,6 +60,10 @@ while IFS= read -r f; do
 			set -- "$@" "$f"
 		fi
 		;;
+	*)
+		printf 'unknown file argument: %s\n' "$f" >&2
+		exit 2
+		;;
 	esac
 done <"$list"
 

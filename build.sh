@@ -48,6 +48,11 @@ while getopts ':ha:e:v:' option; do
     echo "$usage" >&2
     exit 1
     ;;
+  *)
+    printf "ERROR: unexpected option: %s\n" "$option" >&2
+    echo "$usage" >&2
+    exit 2
+    ;;
   esac
 done
 shift $((OPTIND - 1))
