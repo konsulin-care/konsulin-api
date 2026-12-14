@@ -11,8 +11,9 @@ set -eu
 cd "$(dirname "$0")/../.."
 
 if [ "$#" -eq 0 ]; then
-	# shellcheck disable=SC2046 # tracked paths in this repo never contain spaces
-	set -- $(git ls-files '*.yml' '*.yaml')
+	files=$(git ls-files '*.yml' '*.yaml')
+	# shellcheck disable=SC2086 # tracked paths in this repo never contain spaces
+	set -- $files
 fi
 
 failed=0

@@ -13,8 +13,9 @@ max_kb="${LARGE_FILE_MAX_KB:-500}"
 max_bytes=$((max_kb * 1024))
 
 if [ "$#" -eq 0 ]; then
-	# shellcheck disable=SC2046 # tracked paths in this repo never contain spaces
-	set -- $(git ls-files)
+	files=$(git ls-files)
+	# shellcheck disable=SC2086 # tracked paths in this repo never contain spaces
+	set -- $files
 fi
 
 failed=0
