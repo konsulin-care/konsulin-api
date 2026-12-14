@@ -27,7 +27,7 @@ func TestNewAppHealth(t *testing.T) {
 }
 
 // TestNewAppCasbinPolicy asserts that the real Casbin policy loaded by the
-// harness authorises a Patient read and denies a Guest write.
+// harness authorises a Patient read and denies a Guest write with 403.
 func TestNewAppCasbinPolicy(t *testing.T) {
 	t.Parallel()
 
@@ -37,7 +37,7 @@ func TestNewAppCasbinPolicy(t *testing.T) {
 	require.Equal(t, http.StatusOK, patientStatus)
 
 	guestStatus, _, _ := app.As(constvars.KonsulinRoleGuest).Do(http.MethodPost, "/fhir/Observation", []byte(`{}`))
-	assert.Equal(t, http.StatusUnauthorized, guestStatus)
+	assert.Equal(t, http.StatusForbidden, guestStatus)
 }
 
 // TestNewAppProxiesToBlaze asserts that an authorised FHIR request reaches the
