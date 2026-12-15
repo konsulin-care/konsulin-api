@@ -7,14 +7,22 @@
 # through LARGE_FILE_MAX_KB. Exits 1 listing every oversized file.
 set -eu
 
-script_dir=$(dirname "$0") || exit $?
+if script_dir=$(dirname "$0"); then
+	:
+else
+	exit
+fi
 cd "$script_dir/../.."
 
 max_kb="${LARGE_FILE_MAX_KB:-500}"
 max_bytes=$((max_kb * 1024))
 
 if [ "$#" -eq 0 ]; then
-	list=$(mktemp) || exit $?
+	if list=$(mktemp); then
+		:
+	else
+		exit
+	fi
 	git ls-files >"$list" || {
 		rc=$?
 		rm -f "$list"
@@ -30,7 +38,11 @@ fi
 failed=0
 for f in "$@"; do
 	[ -f "$f" ] || continue
-	size=$(wc -c <"$f") || exit $?
+	if size=$(wc -c <"$f"); then
+		:
+	else
+		exit
+	fi
 	size=${size##* }
 	if [ "$size" -gt "$max_bytes" ]; then
 		if [ "$failed" -eq 0 ]; then

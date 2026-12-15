@@ -7,11 +7,19 @@
 # line endings. Modified files are reported as "fixed: <file>".
 set -eu
 
-script_dir=$(dirname "$0") || exit $?
+if script_dir=$(dirname "$0"); then
+	:
+else
+	exit
+fi
 cd "$script_dir/../.."
 
 if [ "$#" -eq 0 ]; then
-	list=$(mktemp) || exit $?
+	if list=$(mktemp); then
+		:
+	else
+		exit
+	fi
 	git ls-files >"$list" || {
 		rc=$?
 		rm -f "$list"
@@ -29,7 +37,11 @@ for f in "$@"; do
 	# Skip binary and empty files: grep -I refuses binary, empty has no match.
 	grep -Iq . "$f" 2>/dev/null || continue
 
-	tmp=$(mktemp) || exit $?
+	if tmp=$(mktemp); then
+		:
+	else
+		exit
+	fi
 	# A trailing CR stays part of $0 so CRLF files are not rewritten to LF.
 	awk 'BEGIN { ORS = "\n" }
 		{

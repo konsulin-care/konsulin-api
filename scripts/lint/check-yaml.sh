@@ -8,11 +8,19 @@
 # ignored. Exits 1 listing every file that fails to parse.
 set -eu
 
-script_dir=$(dirname "$0") || exit $?
+if script_dir=$(dirname "$0"); then
+	:
+else
+	exit
+fi
 cd "$script_dir/../.."
 
 if [ "$#" -eq 0 ]; then
-	list=$(mktemp) || exit $?
+	if list=$(mktemp); then
+		:
+	else
+		exit
+	fi
 	git ls-files '*.yml' '*.yaml' >"$list" || {
 		rc=$?
 		rm -f "$list"
