@@ -50,31 +50,37 @@ var (
 	authUsecaseError    error
 )
 
-func NewAuthUsecase(
-	redisRepository contracts.RedisRepository,
-	patientFhirClient contracts.PatientFhirClient,
-	practitionerFhirClient contracts.PractitionerFhirClient,
-	questionnaireResponseFhirClient contracts.QuestionnaireResponseFhirClient,
-	bundleFhirClient bundleSvc.BundleFhirClient,
-	userUsecase contracts.UserFHIRInitializer,
-	magicLinkDelivery contracts.MagicLinkSender,
-	internalConfig *config.InternalConfig,
-	driverConfig *config.DriverConfig,
-	logger *zap.Logger,
-) (contracts.AuthUsecase, error) {
+// AuthUsecaseDeps groups the dependencies required to build the auth usecase.
+type AuthUsecaseDeps struct {
+	RedisRepository                 contracts.RedisRepository
+	PatientFhirClient               contracts.PatientFhirClient
+	PractitionerFhirClient          contracts.PractitionerFhirClient
+	QuestionnaireResponseFhirClient contracts.QuestionnaireResponseFhirClient
+	BundleFhirClient                bundleSvc.BundleFhirClient
+	UserUsecase                     contracts.UserFHIRInitializer
+	MagicLinkDelivery               contracts.MagicLinkSender
+	InternalConfig                  *config.InternalConfig
+	DriverConfig                    *config.DriverConfig
+	Logger                          *zap.Logger
+}
+
+// NewAuthUsecase builds the process-wide auth usecase singleton from deps.
+// Parameters: deps groups every dependency the usecase needs.
+// Returns: the shared auth usecase and any initialisation error.
+func NewAuthUsecase(deps AuthUsecaseDeps) (contracts.AuthUsecase, error) {
 	onceAuthUsecase.Do(func() {
 		instance := &authUsecase{
-			RedisRepository:                 redisRepository,
-			PatientFhirClient:               patientFhirClient,
-			PractitionerFhirClient:          practitionerFhirClient,
-			QuestionnaireResponseFhirClient: questionnaireResponseFhirClient,
-			BundleFhirClient:                bundleFhirClient,
-			UserFHIRInitializer:             userUsecase,
-			MagicLinkDelivery:               magicLinkDelivery,
-			InternalConfig:                  internalConfig,
-			DriverConfig:                    driverConfig,
+			RedisRepository:                 deps.RedisRepository,
+			PatientFhirClient:               deps.PatientFhirClient,
+			PractitionerFhirClient:          deps.PractitionerFhirClient,
+			QuestionnaireResponseFhirClient: deps.QuestionnaireResponseFhirClient,
+			BundleFhirClient:                deps.BundleFhirClient,
+			UserFHIRInitializer:             deps.UserUsecase,
+			MagicLinkDelivery:               deps.MagicLinkDelivery,
+			InternalConfig:                  deps.InternalConfig,
+			DriverConfig:                    deps.DriverConfig,
 			Roles:                           make(map[string]*models.Role),
-			Log:                             logger,
+			Log:                             deps.Logger,
 		}
 
 		authUsecaseInstance = instance

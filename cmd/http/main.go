@@ -225,18 +225,18 @@ func bootstrapingTheApp(bootstrap *config.Bootstrap) error {
 	bundleClient := bundle.NewBundleFhirClient(bootstrap.InternalConfig.FHIR.BaseUrl, bootstrap.Logger)
 
 	// Initialize Auth usecase with dependencies
-	authUseCase, err := auth.NewAuthUsecase(
-		redisRepository,
-		patientFhirClient,
-		practitionerFhirClient,
-		questionnaireResponseFhirClient,
-		bundleClient,
-		userUsecase,
-		magicLinkDelivery,
-		bootstrap.InternalConfig,
-		bootstrap.DriverConfig,
-		bootstrap.Logger,
-	)
+	authUseCase, err := auth.NewAuthUsecase(auth.AuthUsecaseDeps{
+		RedisRepository:                 redisRepository,
+		PatientFhirClient:               patientFhirClient,
+		PractitionerFhirClient:          practitionerFhirClient,
+		QuestionnaireResponseFhirClient: questionnaireResponseFhirClient,
+		BundleFhirClient:                bundleClient,
+		UserUsecase:                     userUsecase,
+		MagicLinkDelivery:               magicLinkDelivery,
+		InternalConfig:                  bootstrap.InternalConfig,
+		DriverConfig:                    bootstrap.DriverConfig,
+		Logger:                          bootstrap.Logger,
+	})
 	if err != nil {
 		return err
 	}

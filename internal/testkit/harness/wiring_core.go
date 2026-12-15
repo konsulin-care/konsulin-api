@@ -102,18 +102,18 @@ func wireCore(
 	})
 
 	driverCfg := fakeDriverConfig()
-	authUsecase, err := auth.NewAuthUsecase(
-		redisRepository,
-		mw.PatientFhirClient,
-		mw.PractitionerFhirClient,
-		questionnaireClient,
-		bundleClient,
-		userUsecase,
-		sender,
-		cfg,
-		driverCfg,
-		logger,
-	)
+	authUsecase, err := auth.NewAuthUsecase(auth.AuthUsecaseDeps{
+		RedisRepository:                 redisRepository,
+		PatientFhirClient:               mw.PatientFhirClient,
+		PractitionerFhirClient:          mw.PractitionerFhirClient,
+		QuestionnaireResponseFhirClient: questionnaireClient,
+		BundleFhirClient:                bundleClient,
+		UserUsecase:                     userUsecase,
+		MagicLinkDelivery:               sender,
+		InternalConfig:                  cfg,
+		DriverConfig:                    driverCfg,
+		Logger:                          logger,
+	})
 	if err != nil {
 		panic("harness: build auth usecase: " + err.Error())
 	}
