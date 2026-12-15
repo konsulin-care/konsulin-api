@@ -39,7 +39,7 @@ func fakeSessionContainer(uid string, payload map[string]interface{}) sessmodels
 // reader falls back to the same default.
 func TestNewMiddlewaresWiresSessionReader(t *testing.T) {
 	logger := setupEnforcerTest(t)
-	mw := NewMiddlewares(logger, nil, newTestConfig(""), nil, nil, nil, nil, nil, nil)
+	mw := NewMiddlewares(MiddlewaresDeps{Logger: logger, InternalConfig: newTestConfig("")})
 
 	assert.IsType(t, supertokensSessions{}, mw.Sessions,
 		"NewMiddlewares must wire the SuperTokens-backed reader")

@@ -243,17 +243,17 @@ func bootstrapingTheApp(bootstrap *config.Bootstrap) error {
 	authController := controllers.NewAuthController(bootstrap.Logger, authUseCase, bootstrap.InternalConfig)
 
 	// Initialize middlewares
-	middlewares := middlewares.NewMiddlewares(
-		bootstrap.Logger,
-		authUseCase,
-		bootstrap.InternalConfig,
-		practitionerFhirClient,
-		patientFhirClient,
-		practitionerRoleClient,
-		scheduleClient,
-		questionnaireResponseFhirClient,
-		planDefinitionFhirClient,
-	)
+	middlewares := middlewares.NewMiddlewares(middlewares.MiddlewaresDeps{
+		Logger:                          bootstrap.Logger,
+		AuthUsecase:                     authUseCase,
+		InternalConfig:                  bootstrap.InternalConfig,
+		PractitionerFhirClient:          practitionerFhirClient,
+		PatientFhirClient:               patientFhirClient,
+		PractitionerRoleFhirClient:      practitionerRoleClient,
+		ScheduleFhirClient:              scheduleClient,
+		QuestionnaireResponseFhirClient: questionnaireResponseFhirClient,
+		PlanDefinitionFinder:            planDefinitionFhirClient,
+	})
 
 	// Initialize supertokens
 	err = authUseCase.InitializeSupertoken()

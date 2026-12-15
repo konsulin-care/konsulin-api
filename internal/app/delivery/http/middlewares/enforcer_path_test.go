@@ -86,7 +86,7 @@ func TestEnforcer_ConfiguredPolicyPath(t *testing.T) {
 	policyPath := filepath.Join(t.TempDir(), "mounted_policy.csv")
 	writePolicyFile(t, policyPath, "p, Patient, GET, /fhir/DiagnosticReport")
 
-	mw := NewMiddlewares(logger, nil, newTestConfig(policyPath), nil, nil, nil, nil, nil, nil)
+	mw := NewMiddlewares(MiddlewaresDeps{Logger: logger, InternalConfig: newTestConfig(policyPath)})
 	require.NotNil(t, mw.Enforcer)
 
 	ok, err := mw.Enforcer.Enforce("Patient", "GET", "/fhir/DiagnosticReport")
@@ -107,7 +107,7 @@ func TestEnforcer_DefaultPolicyPath(t *testing.T) {
 	assert.Equal(t, "resources/rbac_policy.csv", resolveRBACPolicyPath(""),
 		"empty configuration must fall back to resources/rbac_policy.csv")
 
-	mw := NewMiddlewares(logger, nil, newTestConfig(""), nil, nil, nil, nil, nil, nil)
+	mw := NewMiddlewares(MiddlewaresDeps{Logger: logger, InternalConfig: newTestConfig("")})
 	require.NotNil(t, mw.Enforcer)
 
 	ok, err := mw.Enforcer.Enforce("Patient", "DELETE", "/privacy/purge")
@@ -127,7 +127,7 @@ func TestEnforcer_HotReloadOnPolicyWrite(t *testing.T) {
 	policyPath := filepath.Join(t.TempDir(), "hot_policy.csv")
 	writePolicyFile(t, policyPath, "p, Patient, GET, /fhir/DiagnosticReport")
 
-	mw := NewMiddlewares(logger, nil, newTestConfig(policyPath), nil, nil, nil, nil, nil, nil)
+	mw := NewMiddlewares(MiddlewaresDeps{Logger: logger, InternalConfig: newTestConfig(policyPath)})
 	require.NotNil(t, mw.Enforcer)
 
 	ok, err := mw.Enforcer.Enforce("Guest", "POST", "/fhir/DiagnosticReport")
@@ -156,7 +156,7 @@ func TestEnforcer_EmbeddedModelWithoutResourcesDir(t *testing.T) {
 	policyPath := filepath.Join(t.TempDir(), "mounted_policy.csv")
 	writePolicyFile(t, policyPath, "p, Patient, GET, /fhir/DiagnosticReport")
 
-	mw := NewMiddlewares(logger, nil, newTestConfig(policyPath), nil, nil, nil, nil, nil, nil)
+	mw := NewMiddlewares(MiddlewaresDeps{Logger: logger, InternalConfig: newTestConfig(policyPath)})
 	require.NotNil(t, mw.Enforcer)
 
 	ok, err := mw.Enforcer.Enforce("Patient", "GET", "/fhir/DiagnosticReport")

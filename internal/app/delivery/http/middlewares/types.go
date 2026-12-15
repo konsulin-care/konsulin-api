@@ -128,30 +128,34 @@ func newHTTPClient() *http.Client {
 	}
 }
 
-func NewMiddlewares(
-	logger *zap.Logger,
-	authUsecase contracts.AuthUsecase,
-	internalConfig *config.InternalConfig,
-	practitionerFhirClient contracts.PractitionerFhirClient,
-	patientFhirClient contracts.PatientFhirClient,
-	practitionerRoleFhirClient contracts.PractitionerRoleFhirClient,
-	scheduleFhirClient contracts.ScheduleFhirClient,
-	questionnaireResponseFhirClient contracts.QuestionnaireResponseFhirClient,
-	planDefinitionFhirClient contracts.PlanDefinitionFinder,
-) *Middlewares {
-	policyPath := internalConfig.App.RBACPolicyPath
-	enforcer := newEnforcer(logger, policyPath)
-	startPolicyWatcher(enforcer, logger, policyPath)
+// MiddlewaresDeps groups the dependencies required to build Middlewares.
+type MiddlewaresDeps struct {
+	Logger                          *zap.Logger
+	AuthUsecase                     contracts.AuthUsecase
+	InternalConfig                  *config.InternalConfig
+	PractitionerFhirClient          contracts.PractitionerFhirClient
+	PatientFhirClient               contracts.PatientFhirClient
+	PractitionerRoleFhirClient      contracts.PractitionerRoleFhirClient
+	ScheduleFhirClient              contracts.ScheduleFhirClient
+	QuestionnaireResponseFhirClient contracts.QuestionnaireResponseFhirClient
+	PlanDefinitionFinder            contracts.PlanDefinitionFinder
+}
+
+// NewMiddlewares builds the middleware set from the supplied dependencies.
+func NewMiddlewares(deps MiddlewaresDeps) *Middlewares {
+	policyPath := deps.InternalConfig.App.RBACPolicyPath
+	enforcer := newEnforcer(deps.Logger, policyPath)
+	startPolicyWatcher(enforcer, deps.Logger, policyPath)
 	return &Middlewares{
-		Log:                             logger,
-		AuthUsecase:                     authUsecase,
-		InternalConfig:                  internalConfig,
-		PractitionerFhirClient:          practitionerFhirClient,
-		PatientFhirClient:               patientFhirClient,
-		PractitionerRoleFhirClient:      practitionerRoleFhirClient,
-		ScheduleFhirClient:              scheduleFhirClient,
-		QuestionnaireResponseFhirClient: questionnaireResponseFhirClient,
-		PlanDefinitionFinder:            planDefinitionFhirClient,
+		Log:                             deps.Logger,
+		AuthUsecase:                     deps.AuthUsecase,
+		InternalConfig:                  deps.InternalConfig,
+		PractitionerFhirClient:          deps.PractitionerFhirClient,
+		PatientFhirClient:               deps.PatientFhirClient,
+		PractitionerRoleFhirClient:      deps.PractitionerRoleFhirClient,
+		ScheduleFhirClient:              deps.ScheduleFhirClient,
+		QuestionnaireResponseFhirClient: deps.QuestionnaireResponseFhirClient,
+		PlanDefinitionFinder:            deps.PlanDefinitionFinder,
 		Enforcer:                        enforcer,
 		HTTPClient:                      newHTTPClient(),
 		Sessions:                        supertokensSessions{},
