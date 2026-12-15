@@ -24,38 +24,83 @@ import (
 // sharedFHIRServer returns an httptest.Server that mocks a FHIR PractitionerRole endpoint.
 // Each route handler is extracted into a separate function to keep cognitive complexity low.
 func sharedFHIRServer() *httptest.Server {
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/fhir+json")
+	return httptest.NewServer(http.HandlerFunc(routePractitionerRoleRequest))
+}
 
-		pract := r.URL.Query().Get("practitioner")
-		org := r.URL.Query().Get("organization")
-		hasActive := strings.Contains(r.URL.RawQuery, "active")
-		isIDPath := strings.Count(r.URL.Path, "/") == 2
+// routePractitionerRoleRequest dispatches mocked FHIR requests by method.
+func routePractitionerRoleRequest(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/fhir+json")
 
-		switch {
-		case r.Method == http.MethodGet && pract != "" && org != "":
-			writeRoleComboSearchResult(w)
-		case r.Method == http.MethodGet && pract != "":
-			handleRoleByPractitioner(w, r, pract)
-		case r.Method == http.MethodGet && org != "":
-			handleRoleByOrganization(w, r, org)
-		case r.Method == http.MethodGet && hasActive:
-			writeRoleActiveSearchResult(w)
-		case r.Method == http.MethodGet && isIDPath:
-			handleRoleGetByID(w, r)
-		case r.Method == http.MethodPost && r.URL.Path == "/PractitionerRole":
-			handleRoleCreate(w, r)
-		case r.Method == http.MethodPut && isIDPath:
-			handleRoleUpdate(w, r)
-		case r.Method == http.MethodDelete && isIDPath:
-			handleRoleDelete(w, r)
-		case r.Method == http.MethodPost && r.URL.Path == "/":
-			writeRoleTransactionResult(w)
-		default:
-			writeOperationOutcome(w, http.StatusNotFound,
-				fmt.Sprintf("unexpected request: %s %s", r.Method, r.URL.String()))
+	if dispatchPractitionerRoleMethod(w, r) {
+		return
+	}
+	writeOperationOutcome(w, http.StatusNotFound,
+		fmt.Sprintf("unexpected request: %s %s", r.Method, r.URL.String()))
+}
+
+// dispatchPractitionerRoleMethod routes a request to a method-specific handler.
+func dispatchPractitionerRoleMethod(w http.ResponseWriter, r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet:
+		return dispatchPractitionerRoleGet(w, r)
+	case http.MethodPost:
+		return dispatchPractitionerRolePost(w, r)
+	case http.MethodPut:
+		if strings.Count(r.URL.Path, "/") != 2 {
+			return false
 		}
-	}))
+		handleRoleUpdate(w, r)
+		return true
+	case http.MethodDelete:
+		if strings.Count(r.URL.Path, "/") != 2 {
+			return false
+		}
+		handleRoleDelete(w, r)
+		return true
+	default:
+		return false
+	}
+}
+
+// dispatchPractitionerRoleGet handles GET routes for PractitionerRole.
+func dispatchPractitionerRoleGet(w http.ResponseWriter, r *http.Request) bool {
+	pract := r.URL.Query().Get("practitioner")
+	org := r.URL.Query().Get("organization")
+	if pract != "" && org != "" {
+		writeRoleComboSearchResult(w)
+		return true
+	}
+	if pract != "" {
+		handleRoleByPractitioner(w, r, pract)
+		return true
+	}
+	if org != "" {
+		handleRoleByOrganization(w, r, org)
+		return true
+	}
+	if strings.Contains(r.URL.RawQuery, "active") {
+		writeRoleActiveSearchResult(w)
+		return true
+	}
+	if strings.Count(r.URL.Path, "/") == 2 {
+		handleRoleGetByID(w, r)
+		return true
+	}
+	return false
+}
+
+// dispatchPractitionerRolePost handles POST routes for PractitionerRole.
+func dispatchPractitionerRolePost(w http.ResponseWriter, r *http.Request) bool {
+	switch r.URL.Path {
+	case "/PractitionerRole":
+		handleRoleCreate(w, r)
+		return true
+	case "/":
+		writeRoleTransactionResult(w)
+		return true
+	default:
+		return false
+	}
 }
 
 func writeOperationOutcome(w http.ResponseWriter, status int, diagnostics string) {

@@ -203,6 +203,63 @@ func TestToOpenAPISchemas(t *testing.T) {
 	}
 }
 
+// assertSecurityHeadersAreParameters verifies security headers are not emitted
+// as header parameters.
+func assertSecurityHeadersAreParameters(t *testing.T, operation map[string]any) {
+	t.Helper()
+	for _, entry := range arrayValue(t, operation, "parameters") {
+		param, ok := entry.(map[string]any)
+		if !ok {
+			t.Fatalf("parameter = %T, want object", entry)
+		}
+		if param["in"] != "header" {
+			continue
+		}
+		name, _ := param["name"].(string)
+		switch name {
+		case "X-API-Key", "Authorization":
+			t.Errorf("security header %s emitted as parameter", name)
+		}
+	}
+}
+
+// assertSecuritySchemes verifies the ApiKeyAuth and BearerAuth scheme metadata.
+func assertSecuritySchemes(t *testing.T, raw map[string]any) {
+	t.Helper()
+	schemes := objectMap(t, objectMap(t, raw, "components"), "securitySchemes")
+	apiKey := objectMap(t, schemes, "ApiKeyAuth")
+	if apiKey["type"] != "apiKey" || apiKey["in"] != "header" || apiKey["name"] != "X-API-Key" {
+		t.Errorf("ApiKeyAuth = %v, want apiKey in header X-API-Key", apiKey)
+	}
+	bearer := objectMap(t, schemes, "BearerAuth")
+	if bearer["type"] != "http" || bearer["scheme"] != "bearer" {
+		t.Errorf("BearerAuth = %v, want http bearer", bearer)
+	}
+}
+
+// assertSecurityRequirements verifies both schemes appear as operation security
+// requirements.
+func assertSecurityRequirements(t *testing.T, operation map[string]any) {
+	t.Helper()
+	security := arrayValue(t, operation, "security")
+	if len(security) != 2 {
+		t.Fatalf("security = %v, want two requirements", security)
+	}
+	seen := map[string]bool{}
+	for _, entry := range security {
+		requirement, ok := entry.(map[string]any)
+		if !ok {
+			t.Fatalf("security entry = %T, want object", entry)
+		}
+		for name := range requirement {
+			seen[name] = true
+		}
+	}
+	if !seen["ApiKeyAuth"] || !seen["BearerAuth"] {
+		t.Errorf("security requirements = %v, want ApiKeyAuth and BearerAuth", seen)
+	}
+}
+
 // TestToOpenAPISecurity verifies X-API-Key and Authorization become security
 // schemes and are not emitted as header parameters.
 func TestToOpenAPISecurity(t *testing.T) {
@@ -221,46 +278,7 @@ func TestToOpenAPISecurity(t *testing.T) {
 	pathItem := objectMap(t, objectMap(t, raw, "paths"), "/api/v1/items/{itemId}")
 	operation := objectMap(t, pathItem, "post")
 
-	for _, entry := range arrayValue(t, operation, "parameters") {
-		param, ok := entry.(map[string]any)
-		if !ok {
-			t.Fatalf("parameter = %T, want object", entry)
-		}
-		if param["in"] != "header" {
-			continue
-		}
-		name, _ := param["name"].(string)
-		switch name {
-		case "X-API-Key", "Authorization":
-			t.Errorf("security header %s emitted as parameter", name)
-		}
-	}
-
-	schemes := objectMap(t, objectMap(t, raw, "components"), "securitySchemes")
-	apiKey := objectMap(t, schemes, "ApiKeyAuth")
-	if apiKey["type"] != "apiKey" || apiKey["in"] != "header" || apiKey["name"] != "X-API-Key" {
-		t.Errorf("ApiKeyAuth = %v, want apiKey in header X-API-Key", apiKey)
-	}
-	bearer := objectMap(t, schemes, "BearerAuth")
-	if bearer["type"] != "http" || bearer["scheme"] != "bearer" {
-		t.Errorf("BearerAuth = %v, want http bearer", bearer)
-	}
-
-	security := arrayValue(t, operation, "security")
-	if len(security) != 2 {
-		t.Fatalf("security = %v, want two requirements", security)
-	}
-	seen := map[string]bool{}
-	for _, entry := range security {
-		requirement, ok := entry.(map[string]any)
-		if !ok {
-			t.Fatalf("security entry = %T, want object", entry)
-		}
-		for name := range requirement {
-			seen[name] = true
-		}
-	}
-	if !seen["ApiKeyAuth"] || !seen["BearerAuth"] {
-		t.Errorf("security requirements = %v, want ApiKeyAuth and BearerAuth", seen)
-	}
+	assertSecurityHeadersAreParameters(t, operation)
+	assertSecuritySchemes(t, raw)
+	assertSecurityRequirements(t, operation)
 }

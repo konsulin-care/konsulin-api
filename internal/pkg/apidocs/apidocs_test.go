@@ -82,27 +82,18 @@ func fixtureDir(t *testing.T) string {
 	return dir
 }
 
-// TestLoadEndpoints verifies one endpoint per request file with normalised paths.
-func TestLoadEndpoints(t *testing.T) {
-	t.Parallel()
-
-	endpoints, err := Load(fixtureDir(t))
-	if err != nil {
-		t.Fatalf("Load() error = %v", err)
-	}
-	if len(endpoints) != 2 {
-		t.Fatalf("Load() returned %d endpoints, want 2", len(endpoints))
-	}
-
+// endpointsByFile indexes loaded endpoints by their base file name.
+func endpointsByFile(endpoints []Endpoint) map[string]Endpoint {
 	byFile := map[string]Endpoint{}
 	for _, endpoint := range endpoints {
 		byFile[filepath.Base(endpoint.File)] = endpoint
 	}
+	return byFile
+}
 
-	magicLink, ok := byFile["magiclink.yml"]
-	if !ok {
-		t.Fatalf("magiclink.yml not loaded: %v", byFile)
-	}
+// assertMagicLinkEndpoint verifies the loaded magic-link request fixture.
+func assertMagicLinkEndpoint(t *testing.T, magicLink Endpoint) {
+	t.Helper()
 	if magicLink.Name != "Send Magic Link" {
 		t.Errorf("Name = %q, want %q", magicLink.Name, "Send Magic Link")
 	}
@@ -133,17 +124,44 @@ func TestLoadEndpoints(t *testing.T) {
 	if len(magicLink.Tags) != 2 || magicLink.Tags[0] != "PR" {
 		t.Errorf("Tags = %v, want [PR auth]", magicLink.Tags)
 	}
+}
 
-	template, ok := byFile["enqueue.yml"]
-	if !ok {
-		t.Fatalf("enqueue.yml not loaded: %v", byFile)
-	}
+// assertTemplateEndpoint verifies the loaded templated webhook request fixture.
+func assertTemplateEndpoint(t *testing.T, template Endpoint) {
+	t.Helper()
 	if template.Method != "POST" {
 		t.Errorf("Method = %q, want POST", template.Method)
 	}
 	if template.Path != "/api/v1/hook/{service}" {
 		t.Errorf("Path = %q, want /api/v1/hook/{service}", template.Path)
 	}
+}
+
+// TestLoadEndpoints verifies one endpoint per request file with normalised paths.
+func TestLoadEndpoints(t *testing.T) {
+	t.Parallel()
+
+	endpoints, err := Load(fixtureDir(t))
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if len(endpoints) != 2 {
+		t.Fatalf("Load() returned %d endpoints, want 2", len(endpoints))
+	}
+
+	byFile := endpointsByFile(endpoints)
+
+	magicLink, ok := byFile["magiclink.yml"]
+	if !ok {
+		t.Fatalf("magiclink.yml not loaded: %v", byFile)
+	}
+	assertMagicLinkEndpoint(t, magicLink)
+
+	template, ok := byFile["enqueue.yml"]
+	if !ok {
+		t.Fatalf("enqueue.yml not loaded: %v", byFile)
+	}
+	assertTemplateEndpoint(t, template)
 }
 
 // TestLoadSkipsManifests verifies manifests never become endpoints.
