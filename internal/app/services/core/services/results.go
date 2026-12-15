@@ -168,7 +168,7 @@ func (u *ResultUsecase) GetRequest(ctx context.Context, caller, id string) (*Req
 	}
 	var notes []string
 	for _, note := range sr.Note {
-		if text := strings.TrimSpace(note.Text); text != "" {
+		if strings.TrimSpace(note.Text) != "" {
 			notes = append(notes, note.Text)
 		}
 	}

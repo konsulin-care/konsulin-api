@@ -253,7 +253,7 @@ func (m *Middlewares) filterFHIRResponse(ctx context.Context, resp *http.Respons
 	// to the rule's RedactKeep fields (sender/recipient/sent/received +
 	// envelope). Patient reads scoped to their own sender/recipient keep full
 	// fields. The decision is driven by the ownership engine (rule.RedactKeep).
-	if rMethod := resp.Request.Method; rMethod == http.MethodGet &&
+	if resp.Request.Method == http.MethodGet &&
 		shouldStripCommunicationFields(roles, fhirID, resp.Request.URL) {
 		stripped, strippedChanged := stripCommunicationFields(bodyAfterFilters)
 		if strippedChanged {

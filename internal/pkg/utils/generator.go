@@ -49,11 +49,11 @@ func GenerateResetPasswordJWT(uuid, secret string, jwtExpiryTime int) (string, e
 
 func GenerateOTP(otpLength int) (string, error) {
 	const otpDigits = "0123456789"
-	max := big.NewInt(int64(len(otpDigits)))
+	maxDigits := big.NewInt(int64(len(otpDigits)))
 
 	otp := make([]byte, otpLength)
 	for i := range otp {
-		num, err := rand.Int(rand.Reader, max)
+		num, err := rand.Int(rand.Reader, maxDigits)
 		if err != nil {
 			return "", err
 		}
