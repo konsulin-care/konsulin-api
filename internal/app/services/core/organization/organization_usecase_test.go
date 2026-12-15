@@ -262,10 +262,10 @@ func (m *mockOrganizationFhirClient) Update(ctx context.Context, organization fh
 
 func (m *mockOrganizationFhirClient) Create(ctx context.Context, organization fhir_dto.Organization) (*fhir_dto.Organization, error) {
 	args := m.Called(ctx, organization)
-	if v := args.Get(0); v != nil {
-		return v.(*fhir_dto.Organization), args.Error(1)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
 	}
-	return nil, args.Error(1)
+	return args.Get(0).(*fhir_dto.Organization), args.Error(1)
 }
 
 func (m *mockOrganizationFhirClient) FindByIdentifier(ctx context.Context, system, value string) ([]fhir_dto.Organization, error) {
@@ -353,6 +353,34 @@ func TestInitializeKonsulinOrganizationResource(t *testing.T) {
 			}
 		}
 		assert.Equal(t, 1, partyCount, "exactly one party identifier, no duplicates")
+		mockOrg.AssertExpectations(t)
+	})
+}
+
+// TestMockOrganizationFhirClientCreateReturn pins the Create test double's
+// testify contract: a mocked organization/error is returned through Create's
+// own expectation name, independent of Update.
+func TestMockOrganizationFhirClientCreateReturn(t *testing.T) {
+	t.Run("returns mocked organization", func(t *testing.T) {
+		mockOrg := new(mockOrganizationFhirClient)
+		expected := &fhir_dto.Organization{ID: "created-1", Name: "Created"}
+		mockOrg.On("Create", mock.Anything, mock.Anything).Return(expected, nil)
+
+		got, err := mockOrg.Create(context.Background(), fhir_dto.Organization{Name: "New"})
+
+		assert.NoError(t, err)
+		assert.Same(t, expected, got)
+		mockOrg.AssertExpectations(t)
+	})
+
+	t.Run("returns nil organization when expectation returns nil", func(t *testing.T) {
+		mockOrg := new(mockOrganizationFhirClient)
+		mockOrg.On("Create", mock.Anything, mock.Anything).Return(nil, errors.New("create failed"))
+
+		got, err := mockOrg.Create(context.Background(), fhir_dto.Organization{Name: "New"})
+
+		assert.Nil(t, got)
+		assert.EqualError(t, err, "create failed")
 		mockOrg.AssertExpectations(t)
 	})
 }
