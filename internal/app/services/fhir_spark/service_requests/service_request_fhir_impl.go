@@ -83,7 +83,7 @@ func (c *serviceRequestFhirClient) CreateServiceRequest(ctx context.Context, req
 	return serviceRequest, nil
 }
 
-func (c *serviceRequestFhirClient) GetServiceRequestByIDAndVersion(ctx context.Context, id string, version string) (*fhir_dto.GetServiceRequestOutput, error) {
+func (c *serviceRequestFhirClient) GetServiceRequestByIDAndVersion(ctx context.Context, id, version string) (*fhir_dto.GetServiceRequestOutput, error) {
 	requestID, _ := ctx.Value(constvars.CONTEXT_REQUEST_ID_KEY).(string)
 	c.Log.Info(logPrefix+"GetServiceRequestVersion called",
 		zap.String(constvars.LoggingRequestIDKey, requestID),

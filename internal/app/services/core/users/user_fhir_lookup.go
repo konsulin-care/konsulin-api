@@ -141,7 +141,7 @@ func (uc *userUsecase) createNewPatient(ctx context.Context, email, phone, super
 }
 
 //nolint:dupl
-func (uc *userUsecase) createPractitionerIfNotExists(ctx context.Context, email string, phone string, superTokenUserID string) (*fhir_dto.Practitioner, error) {
+func (uc *userUsecase) createPractitionerIfNotExists(ctx context.Context, email, phone, superTokenUserID string) (*fhir_dto.Practitioner, error) {
 	practitioners, err := uc.lookupPractitioner(ctx, email, phone, superTokenUserID)
 	if err != nil {
 		return nil, err
@@ -153,7 +153,7 @@ func (uc *userUsecase) createPractitionerIfNotExists(ctx context.Context, email 
 }
 
 //nolint:dupl
-func (uc *userUsecase) createPatientIfNotExists(ctx context.Context, email string, phone string, superTokenUserID string) (*fhir_dto.Patient, error) {
+func (uc *userUsecase) createPatientIfNotExists(ctx context.Context, email, phone, superTokenUserID string) (*fhir_dto.Patient, error) {
 	patients, err := uc.lookupPatient(ctx, email, phone, superTokenUserID)
 	if err != nil {
 		return nil, err

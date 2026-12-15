@@ -205,10 +205,11 @@ func initializeRoles() {
 }
 
 // lookupUserForCreateCode resolves user details and roles during the create-code flow.
-func (uc *authUsecase) lookupUserForCreateCode(email *string, phoneNumber *string, normalizedPhoneNumber string) (userEmail, userPhoneNumber, userID string, userRoles []string, err error) {
+func (uc *authUsecase) lookupUserForCreateCode(email, phoneNumber *string, normalizedPhoneNumber string) (userEmail, userPhoneNumber, userID string, userRoles []string, err error) {
 	userRecord := &plessmodels.User{}
 
-	if email != nil {
+	switch {
+	case email != nil:
 		userEmail = *email
 
 		userRecord, err = passwordless.GetUserByEmail(uc.InternalConfig.Supertoken.KonsulinTenantID, userEmail, utils.CoreCallContext())
@@ -219,7 +220,7 @@ func (uc *authUsecase) lookupUserForCreateCode(email *string, phoneNumber *strin
 			)
 			return
 		}
-	} else if phoneNumber != nil {
+	case phoneNumber != nil:
 		userPhoneNumber = normalizedPhoneNumber
 
 		userRecord, err = passwordless.GetUserByPhoneNumber(uc.InternalConfig.Supertoken.KonsulinTenantID, userPhoneNumber, utils.CoreCallContext())
@@ -230,7 +231,7 @@ func (uc *authUsecase) lookupUserForCreateCode(email *string, phoneNumber *strin
 			)
 			return
 		}
-	} else {
+	default:
 		err = errors.New("either email or phone number is required")
 		return
 	}
@@ -355,7 +356,7 @@ func (uc *authUsecase) resolveRolesForConsumeCode(userID string) ([]string, erro
 }
 
 // initializeFHIRForUser initializes FHIR resources (Patient/Practitioner/Person) for a user.
-func (uc *authUsecase) initializeFHIRForUser(userID string, email *string, phoneNumber *string, userRoles []string) error {
+func (uc *authUsecase) initializeFHIRForUser(userID string, email, phoneNumber *string, userRoles []string) error {
 	userEmail := ""
 	userPhoneNumber := ""
 
