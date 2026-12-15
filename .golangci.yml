@@ -10,7 +10,17 @@ linters:
     - staticcheck
     - errcheck
     - depguard
+    - gocritic
+    - predeclared
+    - revive
   settings:
+    gocritic:
+      enabled-checks:
+        - paramTypeCombine
+    revive:
+      rules:
+        - name: argument-limit
+          arguments: [7]
     depguard:
       rules:
         no-testkit-in-prod:
@@ -33,9 +43,16 @@ linters:
       threshold: 50
   exclusions:
     paths:
-      - ".*_test\\.go$"
       - vendor
     rules:
+      - path: _test\.go
+        linters:
+          - dupl
+          - goconst
+          - errcheck
+          - staticcheck
+          - govet
+          - depguard
       - path: ^internal/testkit/
         linters:
           - dupl
