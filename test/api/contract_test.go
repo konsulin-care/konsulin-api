@@ -183,6 +183,17 @@ func TestRouterRoutesHaveOneContract(t *testing.T) {
 		t.Fatalf("apidocs.Load() error = %v", err)
 	}
 
+	byKey := contractsByKey(endpoints)
+	registered, hasFHIRMount := registeredRouteSet(routes)
+	assertDocumentedRoutesHaveContract(t, routes, byKey)
+	assertContractsMatchRoutes(t, endpoints, registered, hasFHIRMount)
+}
+
+// contractsByKey indexes contract files by method and normalised path,
+// skipping legacy duplicate contracts.
+// Parameters: endpoints are the loaded OpenCollection endpoints.
+// Returns: the contract files grouped by route key.
+func contractsByKey(endpoints []apidocs.Endpoint) map[string][]string {
 	byKey := map[string][]string{}
 	for _, endpoint := range endpoints {
 		if contains(legacyDuplicateContracts, filepath.Base(endpoint.File)) {
@@ -191,7 +202,14 @@ func TestRouterRoutesHaveOneContract(t *testing.T) {
 		key := routeKey(endpoint.Method, endpoint.Path)
 		byKey[key] = append(byKey[key], endpoint.File)
 	}
+	return byKey
+}
 
+// registeredRouteSet indexes the registered routes and reports whether the
+// FHIR mount is present.
+// Parameters: routes are the registered router contracts.
+// Returns: the route key set and whether /fhir is mounted.
+func registeredRouteSet(routes []routeContract) (map[string]struct{}, bool) {
 	registered := map[string]struct{}{}
 	hasFHIRMount := false
 	for _, route := range routes {
@@ -200,7 +218,15 @@ func TestRouterRoutesHaveOneContract(t *testing.T) {
 			hasFHIRMount = true
 		}
 	}
+	return registered, hasFHIRMount
+}
 
+// assertDocumentedRoutesHaveContract asserts every documented route has
+// exactly one contract file, allowing grandfathered undocumented routes.
+// Parameters: t is the owning test, routes are the registered routes, byKey
+// indexes the contract files by route key.
+func assertDocumentedRoutesHaveContract(t *testing.T, routes []routeContract, byKey map[string][]string) {
+	t.Helper()
 	for _, route := range routes {
 		if !isDocumentedRoute(route.path) {
 			continue
@@ -215,7 +241,14 @@ func TestRouterRoutesHaveOneContract(t *testing.T) {
 				route.method, route.path, len(files), files)
 		}
 	}
+}
 
+// assertContractsMatchRoutes asserts every documented request maps back to a
+// registered route, the FHIR mount or a grandfathered embedded route.
+// Parameters: t is the owning test, endpoints are the loaded contracts,
+// registered is the registered route set, hasFHIRMount reports the FHIR mount.
+func assertContractsMatchRoutes(t *testing.T, endpoints []apidocs.Endpoint, registered map[string]struct{}, hasFHIRMount bool) {
+	t.Helper()
 	for _, endpoint := range endpoints {
 		if isFHIRContract(endpoint.Path) {
 			if !hasFHIRMount {

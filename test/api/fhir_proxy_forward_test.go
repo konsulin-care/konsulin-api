@@ -12,6 +12,7 @@ import (
 
 	"github.com/konsulin-care/konsulin-api/internal/app/delivery/http/middlewares"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/testkit/blazefake"
 	"github.com/konsulin-care/konsulin-api/internal/testkit/harness"
 
 	"github.com/stretchr/testify/assert"
@@ -40,6 +41,16 @@ const proxyOrganizationBody = `{"resourceType":"Organization","name":"Forward Cl
 // to match the id in the URL.
 const proxyOrganizationUpdateBody = `{"resourceType":"Organization","id":"org-1","name":"Forward Clinic"}`
 
+// fhirForwardCase is one forwarded request scenario for TestFHIRProxyForwardsRequest.
+type fhirForwardCase struct {
+	name       string
+	method     string
+	path       string
+	body       []byte
+	superadmin bool
+	wantStatus int
+}
+
 // TestFHIRProxyForwardsRequest asserts the /fhir bridge forwards method, path,
 // raw query and body to the fake Blaze verbatim while forcing the FHIR media
 // types: Accept on every request and Content-Type on POST and PUT writes.
@@ -49,14 +60,7 @@ func TestFHIRProxyForwardsRequest(t *testing.T) {
 		"the /fhir bridge forwards method, path, raw query and body to the fake Blaze verbatim while forcing the FHIR media types",
 		"the proxied request returns the wanted status | exactly one upstream request is made | method, path and raw query are forwarded verbatim | Accept is forced on every request and Content-Type on writes | the request body is forwarded")
 
-	tests := []struct {
-		name       string
-		method     string
-		path       string
-		body       []byte
-		superadmin bool
-		wantStatus int
-	}{
+	tests := []fhirForwardCase{
 		{
 			name:       "GET forwards method path and raw query",
 			method:     http.MethodGet,
@@ -85,39 +89,62 @@ func TestFHIRProxyForwardsRequest(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			criteria := fmt.Sprintf("%s reaches Blaze verbatim with status %d | Accept is forced to %s", tt.method, tt.wantStatus, proxyFHIRMIME)
-			if tt.method != http.MethodGet {
-				criteria += fmt.Sprintf(" | Content-Type is forced to %s", proxyFHIRMIME)
-			}
-			if tt.body != nil {
-				criteria += " | the request body is forwarded verbatim"
-			}
-			harness.Scenario(t, tt.name, criteria)
-			app := harness.NewApp(t)
-			request := app.As().WithHeader("Accept", proxyClientMIME)
-			if tt.superadmin {
-				request = request.WithHeader(middlewares.HeaderAPIKey, app.Config.App.SuperadminAPIKey)
-			}
-
-			status, _, body := request.Do(tt.method, tt.path, tt.body)
-			require.Equal(t, tt.wantStatus, status, "proxied request must succeed, body: %v", body)
-
-			recorded := app.Blaze.Requests()
-			require.Len(t, recorded, 1, "exactly one upstream request must be made")
-			upstream := recorded[0]
-			assert.Equal(t, tt.method, upstream.Method, "bridge must forward the method verbatim")
-			assert.Equal(t, upstreamPath(t, tt.path), upstream.Path, "bridge must forward the path verbatim")
-			assert.Equal(t, upstreamQuery(t, tt.path), upstream.Query, "bridge must forward the raw query verbatim")
-			assert.Equal(t, proxyFHIRMIME, upstream.Header.Get("Accept"),
-				"bridge must force the FHIR Accept media type")
-			if tt.method != http.MethodGet {
-				assert.Equal(t, proxyFHIRMIME, upstream.Header.Get("Content-Type"),
-					"bridge must force the FHIR Content-Type on %s", tt.method)
-			}
-			if tt.body != nil {
-				assert.JSONEq(t, string(tt.body), string(upstream.Body), "bridge must forward the request body")
-			}
+			runFHIRProxyForwardCase(t, tt)
 		})
+	}
+}
+
+// forwardCriteria builds the scenario criteria for one forward case.
+// Parameters: tt is the forward case.
+// Returns: the scenario criteria string.
+func forwardCriteria(tt fhirForwardCase) string {
+	criteria := fmt.Sprintf("%s reaches Blaze verbatim with status %d | Accept is forced to %s", tt.method, tt.wantStatus, proxyFHIRMIME)
+	if tt.method != http.MethodGet {
+		criteria += fmt.Sprintf(" | Content-Type is forced to %s", proxyFHIRMIME)
+	}
+	if tt.body != nil {
+		criteria += " | the request body is forwarded verbatim"
+	}
+	return criteria
+}
+
+// runFHIRProxyForwardCase executes one forward case and asserts the upstream
+// request matches it.
+// Parameters: t is the owning subtest, tt is the forward case.
+func runFHIRProxyForwardCase(t *testing.T, tt fhirForwardCase) {
+	t.Helper()
+	harness.Scenario(t, tt.name, forwardCriteria(tt))
+	app := harness.NewApp(t)
+	request := app.As().WithHeader("Accept", proxyClientMIME)
+	if tt.superadmin {
+		request = request.WithHeader(middlewares.HeaderAPIKey, app.Config.App.SuperadminAPIKey)
+	}
+
+	status, _, body := request.Do(tt.method, tt.path, tt.body)
+	require.Equal(t, tt.wantStatus, status, "proxied request must succeed, body: %v", body)
+
+	recorded := app.Blaze.Requests()
+	require.Len(t, recorded, 1, "exactly one upstream request must be made")
+	assertForwardedRequest(t, tt, recorded[0])
+}
+
+// assertForwardedRequest asserts the recorded upstream request matches the
+// forward case verbatim, including forced FHIR media types.
+// Parameters: t is the owning subtest, tt is the forward case, upstream is
+// the recorded Blaze request.
+func assertForwardedRequest(t *testing.T, tt fhirForwardCase, upstream blazefake.Recorded) {
+	t.Helper()
+	assert.Equal(t, tt.method, upstream.Method, "bridge must forward the method verbatim")
+	assert.Equal(t, upstreamPath(t, tt.path), upstream.Path, "bridge must forward the path verbatim")
+	assert.Equal(t, upstreamQuery(t, tt.path), upstream.Query, "bridge must forward the raw query verbatim")
+	assert.Equal(t, proxyFHIRMIME, upstream.Header.Get("Accept"),
+		"bridge must force the FHIR Accept media type")
+	if tt.method != http.MethodGet {
+		assert.Equal(t, proxyFHIRMIME, upstream.Header.Get("Content-Type"),
+			"bridge must force the FHIR Content-Type on %s", tt.method)
+	}
+	if tt.body != nil {
+		assert.JSONEq(t, string(tt.body), string(upstream.Body), "bridge must forward the request body")
 	}
 }
 
