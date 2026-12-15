@@ -103,6 +103,15 @@ func (d ServicesControllerDeps) Build() *ServicesController {
 	}
 }
 
+// NewServicesController is the legacy dependency constructor. It delegates to
+// ServicesControllerDeps.Build so existing call sites keep compiling.
+// Parameters: logger, directory, resolver, limiter, invoker, results,
+// gatewayEnv and cfg are forwarded to the dependency bundle.
+// Returns: the built controller. Never panics.
+func NewServicesController(logger *zap.Logger, directory contracts.ListingDirectory, resolver *services.ProviderResolver, limiter *services.ServiceLimiter, invoker *services.Invoker, results *services.ResultUsecase, gatewayEnv config.AppGateway, cfg *config.InternalConfig) *ServicesController {
+	return ServicesControllerDeps{Logger: logger, Directory: directory, Resolver: resolver, Limiter: limiter, Invoker: invoker, Results: results, GatewayEnv: gatewayEnv, Config: cfg}.Build()
+}
+
 // ListServices serves GET /api/v1/services: the T30 cached webhook
 // listings filtered to the rows whose POST path at least one caller role
 // is granted by Casbin Enforce. A nil enforcer or missing roles fail
