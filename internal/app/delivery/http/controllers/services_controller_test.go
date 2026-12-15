@@ -131,12 +131,16 @@ func newServicesTestFixture(t *testing.T) (*ServicesController, *servicesFakeDir
 	}}
 	hooks := &servicesFakeHooks{}
 	gatewayEnv := config.AppGateway{AutomationPartyID: servicesAutomationParty}
-	ctrl := NewServicesController(zap.NewNop(), dir,
-		services.NewProviderResolver(&gatewayEnv),
-		services.NewServiceLimiter(nil),
-		services.NewInvoker(hooks, dir, &servicesFakeRecorder{id: "sr-fixed-1"}),
-		services.NewResultUsecase(&servicesFakeRequests{}, nil, zap.NewNop()),
-		gatewayEnv, &config.InternalConfig{})
+	ctrl := ServicesControllerDeps{
+		Logger:     zap.NewNop(),
+		Directory:  dir,
+		Resolver:   services.NewProviderResolver(&gatewayEnv),
+		Limiter:    services.NewServiceLimiter(nil),
+		Invoker:    services.NewInvoker(hooks, dir, &servicesFakeRecorder{id: "sr-fixed-1"}),
+		Results:    services.NewResultUsecase(&servicesFakeRequests{}, nil, zap.NewNop()),
+		GatewayEnv: gatewayEnv,
+		Config:     &config.InternalConfig{},
+	}.Build()
 	ctrl.Enforcer = controllerTestEnforcer(t)
 	return ctrl, dir, hooks
 }

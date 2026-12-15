@@ -51,8 +51,10 @@ func initWebhookTestSupertokens() {
 // Parameters: cfg is the router configuration to attach.
 // Returns: the controller ready to pass through Controllers.Services.
 func newWebhookTestServices(cfg *config.InternalConfig) *controllers.ServicesController {
-	return controllers.NewServicesController(zap.NewNop(), nil, nil, nil, nil, nil,
-		config.AppGateway{}, cfg)
+	return controllers.ServicesControllerDeps{
+		Logger: zap.NewNop(),
+		Config: cfg,
+	}.Build()
 }
 
 // buildWebhookTestRouter wires a fresh mux through SetupRoutes.

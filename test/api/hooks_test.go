@@ -186,9 +186,15 @@ func newHooksApp(t *testing.T) (*harness.App, *servicesRequests, *hookSignatureC
 	invoker := servicecore.NewInvoker(hooks, directory,
 		servicecore.NewFHIRServiceRequestRecorder(requests))
 	results := servicecore.NewResultUsecase(requests, &app.Config.Gateway, zap.NewNop())
-	ctrl := controllers.NewServicesController(zap.NewNop(), directory,
-		servicecore.NewProviderResolver(&app.Config.Gateway), nil, invoker, results,
-		app.Config.Gateway, app.Config)
+	ctrl := controllers.ServicesControllerDeps{
+		Logger:     zap.NewNop(),
+		Directory:  directory,
+		Resolver:   servicecore.NewProviderResolver(&app.Config.Gateway),
+		Invoker:    invoker,
+		Results:    results,
+		GatewayEnv: app.Config.Gateway,
+		Config:     app.Config,
+	}.Build()
 	router := chi.NewRouter()
 	routers.SetupRoutes(router, app.Config, zap.NewNop(), app.Middlewares, routers.Controllers{
 		Services: ctrl,

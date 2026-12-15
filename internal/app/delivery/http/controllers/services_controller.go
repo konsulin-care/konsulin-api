@@ -69,31 +69,61 @@ type serviceListingResponse struct {
 	Invocation  string `json:"invocation,omitempty"`
 }
 
+// ServicesControllerDeps groups the dependencies needed to build a
+// ServicesController: the T30 directory, T33 resolver, T37 limiter, T34
+// invoker, T36B result usecase, gateway env and app config. Logger,
+// Limiter, Invoker, Results and Config may be nil (fail closed / quota 0 =
+// unlimited).
+type ServicesControllerDeps struct {
+	Logger     *zap.Logger
+	Directory  contracts.ListingDirectory
+	Resolver   *services.ProviderResolver
+	Limiter    *services.ServiceLimiter
+	Invoker    *services.Invoker
+	Results    *services.ResultUsecase
+	GatewayEnv config.AppGateway
+	Config     *config.InternalConfig
+}
+
+// Build constructs a ServicesController from the dependency bundle. The
+// returned controller is passed to SetupRoutes through Controllers.Services,
+// which binds both the canonical service routes and the temporary /hook
+// aliases; there is no process-wide registry. Returns a controller ready to
+// mount. Never panics.
+func (d ServicesControllerDeps) Build() *ServicesController {
+	return &ServicesController{
+		Log:        d.Logger,
+		Directory:  d.Directory,
+		Resolver:   d.Resolver,
+		Limiter:    d.Limiter,
+		Invoker:    d.Invoker,
+		Results:    d.Results,
+		GatewayEnv: d.GatewayEnv,
+		AppConfig:  d.Config,
+	}
+}
+
 // NewServicesController builds the controller over the T30 directory, T33
 // resolver, T37 limiter, T34 invoker and the T36B result usecase serving
 // owner-only request reads, plus the gateway env used to reverse-map a
 // party id to the alias segment its POST path uses. Logger, limiter,
 // invoker, results and cfg may be nil (fail closed / quota 0 = unlimited).
-// The returned controller is passed to SetupRoutes through
-// Controllers.Services, which binds both the canonical service routes and
-// the temporary /hook aliases; there is no process-wide registry.
 // Returns a controller ready to mount. Never panics.
 func NewServicesController(logger *zap.Logger, directory contracts.ListingDirectory,
 	resolver *services.ProviderResolver, limiter *services.ServiceLimiter,
 	invoker *services.Invoker, results *services.ResultUsecase,
 	gatewayEnv config.AppGateway, cfg *config.InternalConfig,
 ) *ServicesController {
-	ctrl := &ServicesController{
-		Log:        logger,
+	return ServicesControllerDeps{
+		Logger:     logger,
 		Directory:  directory,
 		Resolver:   resolver,
 		Limiter:    limiter,
 		Invoker:    invoker,
 		Results:    results,
 		GatewayEnv: gatewayEnv,
-		AppConfig:  cfg,
-	}
-	return ctrl
+		Config:     cfg,
+	}.Build()
 }
 
 // ListServices serves GET /api/v1/services: the T30 cached webhook
