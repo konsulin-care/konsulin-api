@@ -834,8 +834,7 @@ func (m *Middlewares) resolvePractitionerPatientIDs(ctx context.Context, oc *own
 // (invoice) live in the engine's checker registry.
 func (m *Middlewares) resourceOwnedByContext(
 	raw json.RawMessage,
-	resourceType string,
-	_ string,
+	resourceType, _ string,
 	oc *ownership.OwnershipContext,
 ) bool {
 	owned, err := ownership.OwnedBy(raw, resourceType, oc)
