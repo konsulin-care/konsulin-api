@@ -7,21 +7,31 @@
 # through LARGE_FILE_MAX_KB. Exits 1 listing every oversized file.
 set -eu
 
-cd "$(dirname "$0")/../.."
+script_dir=$(dirname "$0") || exit $?
+cd "$script_dir/../.."
 
 max_kb="${LARGE_FILE_MAX_KB:-500}"
 max_bytes=$((max_kb * 1024))
 
 if [ "$#" -eq 0 ]; then
-	files=$(git ls-files)
-	# shellcheck disable=SC2086 # tracked paths in this repo never contain spaces
-	set -- $files
+	list=$(mktemp) || exit $?
+	git ls-files >"$list" || {
+		rc=$?
+		rm -f "$list"
+		exit "$rc"
+	}
+	set --
+	while IFS= read -r f; do
+		set -- "$@" "$f"
+	done <"$list"
+	rm -f "$list"
 fi
 
 failed=0
 for f in "$@"; do
 	[ -f "$f" ] || continue
-	size=$(wc -c <"$f" | tr -d ' ')
+	size=$(wc -c <"$f") || exit $?
+	size=${size##* }
 	if [ "$size" -gt "$max_bytes" ]; then
 		if [ "$failed" -eq 0 ]; then
 			printf 'files above %s KB:\n' "$max_kb" >&2

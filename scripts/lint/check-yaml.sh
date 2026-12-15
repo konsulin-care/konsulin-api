@@ -8,12 +8,21 @@
 # ignored. Exits 1 listing every file that fails to parse.
 set -eu
 
-cd "$(dirname "$0")/../.."
+script_dir=$(dirname "$0") || exit $?
+cd "$script_dir/../.."
 
 if [ "$#" -eq 0 ]; then
-	files=$(git ls-files '*.yml' '*.yaml')
-	# shellcheck disable=SC2086 # tracked paths in this repo never contain spaces
-	set -- $files
+	list=$(mktemp) || exit $?
+	git ls-files '*.yml' '*.yaml' >"$list" || {
+		rc=$?
+		rm -f "$list"
+		exit "$rc"
+	}
+	set --
+	while IFS= read -r f; do
+		set -- "$@" "$f"
+	done <"$list"
+	rm -f "$list"
 fi
 
 failed=0
