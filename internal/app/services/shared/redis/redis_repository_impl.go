@@ -24,14 +24,14 @@ var (
 )
 
 type redisRepository struct {
-	Client *redis.Client
+	client *redis.Client
 	Log    *zap.Logger
 }
 
 func NewRedisRepository(client *redis.Client, logger *zap.Logger) contracts.RedisRepository {
 	onceRedisRepository.Do(func() {
 		instance := &redisRepository{
-			Client: client,
+			client: client,
 			Log:    logger,
 		}
 		redisRepositoryInstance = instance
@@ -55,7 +55,7 @@ func (r *redisRepository) Set(ctx context.Context, key string, value interface{}
 		return exceptions.ErrCannotMarshalJSON(err)
 	}
 
-	err = r.Client.Set(ctx, key, jsonValue, exp).Err()
+	err = r.client.Set(ctx, key, jsonValue, exp).Err()
 	if err != nil {
 		r.Log.Error(logPrefix+"Set error",
 			zap.String(constvars.LoggingRequestIDKey, requestID),
@@ -73,7 +73,7 @@ func (r *redisRepository) Set(ctx context.Context, key string, value interface{}
 func (r *redisRepository) Get(ctx context.Context, key string) (string, error) {
 	requestID := r.logCalled(ctx, key, "Get")
 
-	data, err := r.Client.Get(ctx, key).Result()
+	data, err := r.client.Get(ctx, key).Result()
 	if err == redis.Nil {
 		r.Log.Info(logPrefix+"Get no data found",
 			zap.String(constvars.LoggingRequestIDKey, requestID),
@@ -110,7 +110,7 @@ func (r *redisRepository) IncrementWithTTL(ctx context.Context, key string, exp 
 		return v
 	`)
 
-	res, err := script.Run(ctx, r.Client, []string{key}, exp.Milliseconds()).Result()
+	res, err := script.Run(ctx, r.client, []string{key}, exp.Milliseconds()).Result()
 	if err != nil {
 		r.Log.Error(logPrefix+"IncrementWithTTL error",
 			zap.String(constvars.LoggingRequestIDKey, requestID),
@@ -192,33 +192,33 @@ func (r *redisRepository) executeRedis(ctx context.Context, key, opName string, 
 
 // del runs the DEL command, ignoring the variadic values adapter.
 func (r *redisRepository) del(ctx context.Context, key string, _ ...interface{}) error {
-	return r.Client.Del(ctx, key).Err()
+	return r.client.Del(ctx, key).Err()
 }
 
 // incr runs the INCR command, ignoring the variadic values adapter.
 func (r *redisRepository) incr(ctx context.Context, key string, _ ...interface{}) error {
-	return r.Client.Incr(ctx, key).Err()
+	return r.client.Incr(ctx, key).Err()
 }
 
 // lpop runs the LPOP command, ignoring the variadic values adapter.
 func (r *redisRepository) lpop(ctx context.Context, key string, _ ...interface{}) error {
-	return r.Client.LPop(ctx, key).Err()
+	return r.client.LPop(ctx, key).Err()
 }
 
 // rpush runs the RPUSH command with the given values.
 func (r *redisRepository) rpush(ctx context.Context, key string, values ...interface{}) error {
-	return r.Client.RPush(ctx, key, values...).Err()
+	return r.client.RPush(ctx, key, values...).Err()
 }
 
 // sadd runs the SADD command with the given values.
 func (r *redisRepository) sadd(ctx context.Context, key string, values ...interface{}) error {
-	return r.Client.SAdd(ctx, key, values...).Err()
+	return r.client.SAdd(ctx, key, values...).Err()
 }
 
 func (r *redisRepository) GetSetMembers(ctx context.Context, key string) ([]string, error) {
 	requestID := r.logCalled(ctx, key, "GetSetMembers")
 
-	setMembers, err := r.Client.SMembers(ctx, key).Result()
+	setMembers, err := r.client.SMembers(ctx, key).Result()
 	if err != nil {
 		r.Log.Error(logPrefix+"GetSetMembers error",
 			zap.String(constvars.LoggingRequestIDKey, requestID),
@@ -246,7 +246,7 @@ func (r *redisRepository) TrySetNX(ctx context.Context, key string, value interf
 		return false, exceptions.ErrCannotMarshalJSON(err)
 	}
 
-	acquired, err := r.Client.SetNX(ctx, key, jsonValue, exp).Result()
+	acquired, err := r.client.SetNX(ctx, key, jsonValue, exp).Result()
 	if err != nil {
 		r.Log.Error(logPrefix+"TrySetNX error",
 			zap.String(constvars.LoggingRequestIDKey, requestID),

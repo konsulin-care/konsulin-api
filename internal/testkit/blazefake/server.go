@@ -200,24 +200,21 @@ func (s *Server) handleInstance(w http.ResponseWriter, r *http.Request, body []b
 		s.writeJSON(w, encoding, http.StatusNotFound, notFoundOutcome(""))
 		return
 	}
-	if r.Method == http.MethodGet {
+	switch r.Method {
+	case http.MethodGet:
 		data, _, ok := s.store.get(resourceType, id)
 		if !ok {
 			s.writeJSON(w, encoding, http.StatusNotFound, notFoundOutcome(missingDiagnostics(resourceType, id)))
 			return
 		}
 		s.writeJSON(w, encoding, http.StatusOK, data)
-		return
-	}
-	if r.Method == http.MethodPut {
+	case http.MethodPut:
 		s.handlePut(w, body, encoding, resourceType, id)
-		return
-	}
-	if r.Method == http.MethodDelete {
+	case http.MethodDelete:
 		s.handleDelete(w, encoding, resourceType, id)
-		return
+	default:
+		s.writeJSON(w, encoding, http.StatusMethodNotAllowed, notFoundOutcome(""))
 	}
-	s.writeJSON(w, encoding, http.StatusMethodNotAllowed, notFoundOutcome(""))
 }
 
 func (s *Server) handleVersion(w http.ResponseWriter, r *http.Request, encoding, resourceType, id, version string) {

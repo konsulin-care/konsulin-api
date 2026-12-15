@@ -125,7 +125,6 @@ func main() {
 		context.Background(),
 		time.Second*time.Duration(internalConfig.App.ShutdownTimeoutInSeconds),
 	)
-	defer cancel()
 
 	log.Printf("Shutting down server gracefully (timeout: %ds)", internalConfig.App.ShutdownTimeoutInSeconds)
 
@@ -146,6 +145,7 @@ func main() {
 
 	// Wait for the shutdown context to be done
 	<-shutdownCtx.Done()
+	cancel()
 
 	log.Println("Server exiting")
 }
