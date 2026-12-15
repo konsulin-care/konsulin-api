@@ -261,8 +261,8 @@ func (uc *authUsecase) lookupUserForCreateCode(email, phoneNumber *string, norma
 
 // buildPasswordlessCreateCodeOverride returns a CreateCode override that handles
 // phone normalization, user lookup, role fetching, and FHIR resource initialization.
-func (uc *authUsecase) buildPasswordlessCreateCodeOverride(originalCreateCode func(email *string, phoneNumber *string, userInputCode *string, tenantId string, userContext supertokens.UserContext) (plessmodels.CreateCodeResponse, error)) func(email *string, phoneNumber *string, userInputCode *string, tenantId string, userContext supertokens.UserContext) (plessmodels.CreateCodeResponse, error) {
-	return func(email *string, phoneNumber *string, userInputCode *string, tenantId string, userContext supertokens.UserContext) (plessmodels.CreateCodeResponse, error) {
+func (uc *authUsecase) buildPasswordlessCreateCodeOverride(originalCreateCode func(email, phoneNumber, userInputCode *string, tenantId string, userContext supertokens.UserContext) (plessmodels.CreateCodeResponse, error)) func(email, phoneNumber, userInputCode *string, tenantId string, userContext supertokens.UserContext) (plessmodels.CreateCodeResponse, error) {
+	return func(email, phoneNumber, userInputCode *string, tenantId string, userContext supertokens.UserContext) (plessmodels.CreateCodeResponse, error) {
 		var userPhoneNumberPtr *string
 		normalizedPhoneNumber := ""
 		if phoneNumber != nil {
@@ -532,8 +532,8 @@ func (uc *authUsecase) buildSMSDeliveryConfig() *smsdelivery.TypeInput {
 	}
 }
 
-func (uc *authUsecase) buildPasswordlessConsumeCodeOverride(originalConsumeCode func(userInput *plessmodels.UserInputCodeWithDeviceID, linkCode *string, preAuthSessionID string, tenantId string, userContext supertokens.UserContext) (plessmodels.ConsumeCodeResponse, error)) func(userInput *plessmodels.UserInputCodeWithDeviceID, linkCode *string, preAuthSessionID string, tenantId string, userContext supertokens.UserContext) (plessmodels.ConsumeCodeResponse, error) {
-	return func(userInput *plessmodels.UserInputCodeWithDeviceID, linkCode *string, preAuthSessionID string, tenantId string, userContext supertokens.UserContext) (plessmodels.ConsumeCodeResponse, error) {
+func (uc *authUsecase) buildPasswordlessConsumeCodeOverride(originalConsumeCode func(userInput *plessmodels.UserInputCodeWithDeviceID, linkCode *string, preAuthSessionID, tenantId string, userContext supertokens.UserContext) (plessmodels.ConsumeCodeResponse, error)) func(userInput *plessmodels.UserInputCodeWithDeviceID, linkCode *string, preAuthSessionID, tenantId string, userContext supertokens.UserContext) (plessmodels.ConsumeCodeResponse, error) {
+	return func(userInput *plessmodels.UserInputCodeWithDeviceID, linkCode *string, preAuthSessionID, tenantId string, userContext supertokens.UserContext) (plessmodels.ConsumeCodeResponse, error) {
 		response, err := originalConsumeCode(userInput, linkCode, preAuthSessionID, tenantId, userContext)
 		if err != nil {
 			uc.Log.Error("authUsecase.SupertokenConsumeCode error while do func originalConsumeCode",
