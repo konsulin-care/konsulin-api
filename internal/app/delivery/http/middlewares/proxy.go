@@ -208,6 +208,66 @@ func doFHIRProxyRequest(r *http.Request, target string, client *http.Client) (re
 	return resp, respBody, bodyBytes, nil
 }
 
+// applyRBACResponseFilter applies the superadmin RBAC bundle filter to body.
+// It preserves the original mutating semantics: whenever the caller holds the
+// superadmin role the response is marked mutated.
+func (m *Middlewares) applyRBACResponseFilter(body []byte, roles []string) ([]byte, bool, error) {
+	if determineFilteringRole(roles) != constvars.KonsulinRoleSuperadmin {
+		return body, false, nil
+	}
+	b, _, err := m.filterResponseResourceAgainstRBAC(body, roles)
+	if err != nil {
+		m.Log.Warn("RBAC response filtering failed; failing closed", zap.Error(err))
+		return nil, false, exceptions.ErrServerProcess(err)
+	}
+	return b, true, nil
+}
+
+// applyOwnershipAndProjection runs the GET-path ownership filter and public
+// field projection in the original order. mutated carries the state from prior
+// filter stages and is updated exactly as before.
+func (m *Middlewares) applyOwnershipAndProjection(
+	ctx context.Context,
+	body []byte,
+	roles []string,
+	fhirRole, fhirID string,
+	mutated bool,
+) ([]byte, bool, error) {
+	oc := m.buildOwnershipContext(ctx, roles, fhirRole, fhirID)
+	if fhirID != "" {
+		filtered, ownershipMutated, err := m.applyOwnershipFilter(body, oc)
+		if err != nil {
+			return nil, false, err
+		}
+		body = filtered
+		mutated = ownershipMutated
+	}
+	if projected, projectedChanged := applyPublicFieldProjection(body, oc); projectedChanged {
+		body = projected
+		mutated = true
+	}
+	return body, mutated, nil
+}
+
+// applyCommunicationFieldStrip redacts Communication fields for GET responses
+// when the ownership redaction rule requires it.
+func applyCommunicationFieldStrip(
+	body []byte,
+	roles []string,
+	fhirID string,
+	u *url.URL,
+	mutated bool,
+) ([]byte, bool) {
+	if !shouldStripCommunicationFields(roles, fhirID, u) {
+		return body, mutated
+	}
+	stripped, strippedChanged := stripCommunicationFields(body)
+	if strippedChanged {
+		return stripped, true
+	}
+	return body, mutated
+}
+
 // filterFHIRResponse applies RBAC and ownership filtering to the FHIR response body.
 func (m *Middlewares) filterFHIRResponse(ctx context.Context, resp *http.Response, respBody []byte) ([]byte, bodyEncoding, bool, error) {
 	roles, _ := ctx.Value(keyRoles).([]string)
@@ -220,46 +280,24 @@ func (m *Middlewares) filterFHIRResponse(ctx context.Context, resp *http.Respons
 		return nil, "", false, exceptions.ErrServerProcess(derr)
 	}
 
-	bodyAfterFilters := decoded
-	mutated := false
-
-	filteringRole := determineFilteringRole(roles)
-	if filteringRole == constvars.KonsulinRoleSuperadmin {
-		b, _, err := m.filterResponseResourceAgainstRBAC(bodyAfterFilters, roles)
-		if err != nil {
-			m.Log.Warn("RBAC response filtering failed; failing closed", zap.Error(err))
-			return nil, "", false, exceptions.ErrServerProcess(err)
-		}
-		bodyAfterFilters = b
-		mutated = true
+	bodyAfterFilters, mutated, err := m.applyRBACResponseFilter(decoded, roles)
+	if err != nil {
+		return nil, "", false, err
 	}
 
 	if resp.Request.Method == http.MethodGet {
-		oc := m.buildOwnershipContext(ctx, roles, fhirRole, fhirID)
-		if fhirID != "" {
-			var ownershipErr error
-			bodyAfterFilters, mutated, ownershipErr = m.applyOwnershipFilter(bodyAfterFilters, oc)
-			if ownershipErr != nil {
-				return nil, "", false, ownershipErr
-			}
+		bodyAfterFilters, mutated, err = m.applyOwnershipAndProjection(
+			ctx, bodyAfterFilters, roles, fhirRole, fhirID, mutated)
+		if err != nil {
+			return nil, "", false, err
 		}
-		if projected, projectedChanged := applyPublicFieldProjection(bodyAfterFilters, oc); projectedChanged {
-			bodyAfterFilters = projected
-			mutated = true
-		}
-	}
 
-	// Researcher and Superadmin reads of Communication resources are reduced
-	// to the rule's RedactKeep fields (sender/recipient/sent/received +
-	// envelope). Patient reads scoped to their own sender/recipient keep full
-	// fields. The decision is driven by the ownership engine (rule.RedactKeep).
-	if resp.Request.Method == http.MethodGet &&
-		shouldStripCommunicationFields(roles, fhirID, resp.Request.URL) {
-		stripped, strippedChanged := stripCommunicationFields(bodyAfterFilters)
-		if strippedChanged {
-			bodyAfterFilters = stripped
-			mutated = true
-		}
+		// Researcher and Superadmin reads of Communication resources are reduced
+		// to the rule's RedactKeep fields (sender/recipient/sent/received +
+		// envelope). Patient reads scoped to their own sender/recipient keep full
+		// fields. The decision is driven by the ownership engine (rule.RedactKeep).
+		bodyAfterFilters, mutated = applyCommunicationFieldStrip(
+			bodyAfterFilters, roles, fhirID, resp.Request.URL, mutated)
 	}
 
 	return bodyAfterFilters, enc, mutated, nil

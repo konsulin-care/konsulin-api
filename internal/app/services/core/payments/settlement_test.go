@@ -150,6 +150,22 @@ func settlementFindEntry(bundle map[string]any, url string) map[string]any {
 	return nil
 }
 
+// settlementEntryResourceType resolves the FHIR resource type carried by a
+// bundle entry resource value. ok is false for unrecognised concrete types.
+func settlementEntryResourceType(resource any) (string, bool) {
+	switch r := resource.(type) {
+	case *fhir_dto.PaymentNotice, fhir_dto.PaymentNotice:
+		return constvars.ResourcePaymentNotice, true
+	case *fhir_dto.PaymentReconciliation, fhir_dto.PaymentReconciliation:
+		return constvars.ResourcePaymentReconciliation, true
+	case map[string]any:
+		rt, _ := r[constvars.FhirFieldResourceType].(string)
+		return rt, true
+	default:
+		return "", false
+	}
+}
+
 // settlementFindResourceEntry returns the first bundle entry carrying a typed
 // resource of the given FHIR resource type (e.g. PaymentNotice).
 func settlementFindResourceEntry(bundle map[string]any, resourceType string) map[string]any {
@@ -158,27 +174,8 @@ func settlementFindResourceEntry(bundle map[string]any, resourceType string) map
 		return nil
 	}
 	for _, entry := range entries {
-		switch resource := entry[constvars.FhirFieldResource].(type) {
-		case *fhir_dto.PaymentNotice:
-			if resourceType == constvars.ResourcePaymentNotice {
-				return entry
-			}
-		case fhir_dto.PaymentNotice:
-			if resourceType == constvars.ResourcePaymentNotice {
-				return entry
-			}
-		case *fhir_dto.PaymentReconciliation:
-			if resourceType == constvars.ResourcePaymentReconciliation {
-				return entry
-			}
-		case fhir_dto.PaymentReconciliation:
-			if resourceType == constvars.ResourcePaymentReconciliation {
-				return entry
-			}
-		case map[string]any:
-			if rt, _ := resource[constvars.FhirFieldResourceType].(string); rt == resourceType {
-				return entry
-			}
+		if rt, ok := settlementEntryResourceType(entry[constvars.FhirFieldResource]); ok && rt == resourceType {
+			return entry
 		}
 	}
 	return nil
