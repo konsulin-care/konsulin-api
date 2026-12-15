@@ -224,7 +224,15 @@ func (s *Sender) SendReferral(ctx context.Context, caller, patientID, recipientP
 	if err != nil {
 		return "", err
 	}
-	return s.deliver(ctx, endpoint, ticket, sealed, caller, patientID, purpose, serviceRequest)
+	return s.deliver(ctx, deliveryInputs{
+		endpoint:       endpoint,
+		ticket:         ticket,
+		sealed:         sealed,
+		caller:         caller,
+		patientID:      patientID,
+		purpose:        purpose,
+		serviceRequest: serviceRequest,
+	})
 }
 
 // validateSendInput trims the recipient and purpose and rejects a missing

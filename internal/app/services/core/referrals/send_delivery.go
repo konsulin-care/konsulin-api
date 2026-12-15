@@ -16,25 +16,35 @@ import (
 	"go.uber.org/zap"
 )
 
+// deliveryInputs bundles the referral fields deliver needs to post the sealed
+// payload and record the outgoing Task.
+type deliveryInputs struct {
+	endpoint       string
+	ticket         string
+	sealed         string
+	caller         string
+	patientID      string
+	purpose        string
+	serviceRequest json.RawMessage
+}
+
 // deliver posts the sealed payload to the partner endpoint and records the
 // outgoing Task: "failed" on a transport error or non-2xx answer,
 // "requested" on a 2xx answer.
 //
 // Returns the recorded Task id on success, or "" and an ErrReferralDelivery
 // wrapped error. Never panics.
-func (s *Sender) deliver(ctx context.Context, endpoint, ticket, sealed, caller, patientID, purpose string,
-	serviceRequest json.RawMessage,
-) (string, error) {
-	status, err := s.post(ctx, endpoint, ticket, sealed)
+func (s *Sender) deliver(ctx context.Context, in deliveryInputs) (string, error) {
+	status, err := s.post(ctx, in.endpoint, in.ticket, in.sealed)
 	if err != nil {
-		s.record(ctx, taskStatusFailed, caller, patientID, purpose, serviceRequest)
+		s.record(ctx, taskStatusFailed, in.caller, in.patientID, in.purpose, in.serviceRequest)
 		return "", fmt.Errorf("%w: %w", ErrReferralDelivery, err)
 	}
 	if status < http.StatusOK || status >= http.StatusMultipleChoices {
-		s.record(ctx, taskStatusFailed, caller, patientID, purpose, serviceRequest)
+		s.record(ctx, taskStatusFailed, in.caller, in.patientID, in.purpose, in.serviceRequest)
 		return "", fmt.Errorf("%w: partner answered status %d", ErrReferralDelivery, status)
 	}
-	taskID := s.record(ctx, taskStatusRequested, caller, patientID, purpose, serviceRequest)
+	taskID := s.record(ctx, taskStatusRequested, in.caller, in.patientID, in.purpose, in.serviceRequest)
 	return taskID, nil
 }
 
