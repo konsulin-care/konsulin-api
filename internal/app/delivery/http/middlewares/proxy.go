@@ -234,7 +234,7 @@ func (m *Middlewares) filterFHIRResponse(ctx context.Context, resp *http.Respons
 		mutated = true
 	}
 
-	if rMethod := resp.Request.Method; rMethod == http.MethodGet {
+	if resp.Request.Method == http.MethodGet {
 		oc := m.buildOwnershipContext(ctx, roles, fhirRole, fhirID)
 		if fhirID != "" {
 			var ownershipErr error
