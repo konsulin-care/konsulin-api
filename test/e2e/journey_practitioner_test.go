@@ -150,6 +150,114 @@ func dataString(t *testing.T, data map[string]any, key string) string {
 	return value
 }
 
+// registerPractitionerRole registers the role and returns its id.
+func registerPractitionerRole(t *testing.T, ctx context.Context, app *appProcess, adminToken, organizationID, practitionerEmail string) string {
+	t.Helper()
+	registration := map[string]any{"email": practitionerEmail}
+	payload, err := json.Marshal(registration)
+	if err != nil {
+		t.Fatalf("marshal role registration: %v", err)
+	}
+	path := fmt.Sprintf(practitionerRolesPath, organizationID)
+	resp, err := app.request(ctx, http.MethodPost, path, sessionHeaders(adminToken), payload)
+	if err != nil {
+		t.Fatalf("POST %s: %v", path, err)
+	}
+	if resp.status != http.StatusCreated {
+		t.Fatalf("POST %s = %d, want 201; body: %s", path, resp.status, resp.body)
+	}
+	registered := envelopeData(t, resp.body)
+	practitionerRoleID := dataString(t, registered, "practitionerRoleId")
+	if _, ok := registered["scheduleId"].(string); !ok {
+		t.Fatalf("registration data has no scheduleId; data: %v", registered)
+	}
+	return practitionerRoleID
+}
+
+// markDayUnavailable blocks a day and returns the first created Slot id.
+func markDayUnavailable(t *testing.T, ctx context.Context, app *appProcess, practitionerToken, practitionerRoleID string) string {
+	t.Helper()
+	unavailable := map[string]any{
+		"practitionerRoleIds": []string{practitionerRoleID},
+		"reason":              "e2e annual leave",
+		"allDay":              true,
+		"date":                time.Now().UTC().AddDate(0, 0, 2).Format("2006-01-02"),
+		"setStatus":           "busy-unavailable",
+	}
+	payload, err := json.Marshal(unavailable)
+	if err != nil {
+		t.Fatalf("marshal unavailability: %v", err)
+	}
+	resp, err := app.request(ctx, http.MethodPost, scheduleUnavailablePath, sessionHeaders(practitionerToken), payload)
+	if err != nil {
+		t.Fatalf("POST %s: %v", scheduleUnavailablePath, err)
+	}
+	if resp.status != http.StatusCreated {
+		t.Fatalf("POST %s = %d, want 201; body: %s", scheduleUnavailablePath, resp.status, resp.body)
+	}
+	createdSlots, ok := envelopeData(t, resp.body)["createdSlots"].([]any)
+	if !ok || len(createdSlots) == 0 {
+		t.Fatalf("unavailability created no slots; body: %s", resp.body)
+	}
+	first, ok := createdSlots[0].(map[string]any)
+	if !ok {
+		t.Fatalf("createdSlots entry is not an object; body: %s", resp.body)
+	}
+	slotID, ok := first["id"].(string)
+	if !ok || slotID == "" {
+		t.Fatalf("createdSlots entry has no id; body: %s", resp.body)
+	}
+	return slotID
+}
+
+// assertSlotReadable reads the unavailable Slot through /fhir on real Blaze.
+func assertSlotReadable(t *testing.T, ctx context.Context, app *appProcess, practitionerToken, slotID string) {
+	t.Helper()
+	slotResp, err := app.request(ctx, http.MethodGet, "/fhir/Slot/"+slotID,
+		sessionHeaders(practitionerToken), nil)
+	if err != nil {
+		t.Fatalf("GET /fhir/Slot/%s: %v", slotID, err)
+	}
+	if slotResp.status != http.StatusOK {
+		t.Fatalf("GET /fhir/Slot/%s = %d, want 200; body: %s", slotID, slotResp.status, slotResp.body)
+	}
+	var slot struct {
+		ResourceType string `json:"resourceType"`
+		ID           string `json:"id"`
+		Status       string `json:"status"`
+	}
+	if err := json.Unmarshal(slotResp.body, &slot); err != nil {
+		t.Fatalf("decode slot: %v; body: %s", err, slotResp.body)
+	}
+	if slot.ID != slotID || slot.Status != "busy-unavailable" {
+		t.Fatalf("read-back slot = %+v, want id %q with status busy-unavailable", slot, slotID)
+	}
+}
+
+// assertPractitionerRoleReadable reads the registered PractitionerRole via /fhir.
+func assertPractitionerRoleReadable(t *testing.T, ctx context.Context, app *appProcess, practitionerToken, practitionerRoleID string) {
+	t.Helper()
+	roleResp, err := app.request(ctx, http.MethodGet, "/fhir/PractitionerRole/"+practitionerRoleID,
+		sessionHeaders(practitionerToken), nil)
+	if err != nil {
+		t.Fatalf("GET /fhir/PractitionerRole/%s: %v", practitionerRoleID, err)
+	}
+	if roleResp.status != http.StatusOK {
+		t.Fatalf("GET /fhir/PractitionerRole/%s = %d, want 200; body: %s",
+			practitionerRoleID, roleResp.status, roleResp.body)
+	}
+	var role struct {
+		ResourceType string `json:"resourceType"`
+		ID           string `json:"id"`
+	}
+	if err := json.Unmarshal(roleResp.body, &role); err != nil {
+		t.Fatalf("decode practitioner role: %v; body: %s", err, roleResp.body)
+	}
+	if role.ResourceType != "PractitionerRole" || role.ID != practitionerRoleID {
+		t.Fatalf("read-back practitioner role = %+v, want id %q", role, practitionerRoleID)
+	}
+}
+
 // TestPractitionerJourney proves the live clinic flow: a superadmin invites a
 // practitioner and a clinic admin, the admin registers the practitioner role,
 // the practitioner blocks a day, and the resulting Slot is readable via /fhir.
@@ -178,96 +286,14 @@ func TestPractitionerJourney(t *testing.T) {
 	adminToken := signInWithRoles(t, ctx, s, app, adminEmail, "Clinic Admin")
 
 	// 4. The clinic admin registers the practitioner role and its schedule.
-	registration := map[string]any{"email": practitionerEmail}
-	payload, err := json.Marshal(registration)
-	if err != nil {
-		t.Fatalf("marshal role registration: %v", err)
-	}
-	path := fmt.Sprintf(practitionerRolesPath, organizationID)
-	resp, err := app.request(ctx, http.MethodPost, path, sessionHeaders(adminToken), payload)
-	if err != nil {
-		t.Fatalf("POST %s: %v", path, err)
-	}
-	if resp.status != http.StatusCreated {
-		t.Fatalf("POST %s = %d, want 201; body: %s", path, resp.status, resp.body)
-	}
-	registered := envelopeData(t, resp.body)
-	practitionerRoleID := dataString(t, registered, "practitionerRoleId")
-	if _, ok := registered["scheduleId"].(string); !ok {
-		t.Fatalf("registration data has no scheduleId; data: %v", registered)
-	}
+	practitionerRoleID := registerPractitionerRole(t, ctx, app, adminToken, organizationID, practitionerEmail)
 
 	// 5. The practitioner marks a full day unavailable on that role.
-	unavailable := map[string]any{
-		"practitionerRoleIds": []string{practitionerRoleID},
-		"reason":              "e2e annual leave",
-		"allDay":              true,
-		"date":                time.Now().UTC().AddDate(0, 0, 2).Format("2006-01-02"),
-		"setStatus":           "busy-unavailable",
-	}
-	payload, err = json.Marshal(unavailable)
-	if err != nil {
-		t.Fatalf("marshal unavailability: %v", err)
-	}
-	resp, err = app.request(ctx, http.MethodPost, scheduleUnavailablePath, sessionHeaders(practitionerToken), payload)
-	if err != nil {
-		t.Fatalf("POST %s: %v", scheduleUnavailablePath, err)
-	}
-	if resp.status != http.StatusCreated {
-		t.Fatalf("POST %s = %d, want 201; body: %s", scheduleUnavailablePath, resp.status, resp.body)
-	}
-	createdSlots, ok := envelopeData(t, resp.body)["createdSlots"].([]any)
-	if !ok || len(createdSlots) == 0 {
-		t.Fatalf("unavailability created no slots; body: %s", resp.body)
-	}
-	first, ok := createdSlots[0].(map[string]any)
-	if !ok {
-		t.Fatalf("createdSlots entry is not an object; body: %s", resp.body)
-	}
-	slotID, ok := first["id"].(string)
-	if !ok || slotID == "" {
-		t.Fatalf("createdSlots entry has no id; body: %s", resp.body)
-	}
+	slotID := markDayUnavailable(t, ctx, app, practitionerToken, practitionerRoleID)
 
 	// 6. The unavailable slot is readable through /fhir on real Blaze.
-	slotResp, err := app.request(ctx, http.MethodGet, "/fhir/Slot/"+slotID,
-		sessionHeaders(practitionerToken), nil)
-	if err != nil {
-		t.Fatalf("GET /fhir/Slot/%s: %v", slotID, err)
-	}
-	if slotResp.status != http.StatusOK {
-		t.Fatalf("GET /fhir/Slot/%s = %d, want 200; body: %s", slotID, slotResp.status, slotResp.body)
-	}
-	var slot struct {
-		ResourceType string `json:"resourceType"`
-		ID           string `json:"id"`
-		Status       string `json:"status"`
-	}
-	if err := json.Unmarshal(slotResp.body, &slot); err != nil {
-		t.Fatalf("decode slot: %v; body: %s", err, slotResp.body)
-	}
-	if slot.ID != slotID || slot.Status != "busy-unavailable" {
-		t.Fatalf("read-back slot = %+v, want id %q with status busy-unavailable", slot, slotID)
-	}
+	assertSlotReadable(t, ctx, app, practitionerToken, slotID)
 
 	// 7. The registered PractitionerRole is readable through /fhir too.
-	roleResp, err := app.request(ctx, http.MethodGet, "/fhir/PractitionerRole/"+practitionerRoleID,
-		sessionHeaders(practitionerToken), nil)
-	if err != nil {
-		t.Fatalf("GET /fhir/PractitionerRole/%s: %v", practitionerRoleID, err)
-	}
-	if roleResp.status != http.StatusOK {
-		t.Fatalf("GET /fhir/PractitionerRole/%s = %d, want 200; body: %s",
-			practitionerRoleID, roleResp.status, roleResp.body)
-	}
-	var role struct {
-		ResourceType string `json:"resourceType"`
-		ID           string `json:"id"`
-	}
-	if err := json.Unmarshal(roleResp.body, &role); err != nil {
-		t.Fatalf("decode practitioner role: %v; body: %s", err, roleResp.body)
-	}
-	if role.ResourceType != "PractitionerRole" || role.ID != practitionerRoleID {
-		t.Fatalf("read-back practitioner role = %+v, want id %q", role, practitionerRoleID)
-	}
+	assertPractitionerRoleReadable(t, ctx, app, practitionerToken, practitionerRoleID)
 }

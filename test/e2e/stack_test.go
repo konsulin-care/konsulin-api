@@ -72,12 +72,12 @@ func TestMain(m *testing.M) {
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), stackStartup)
-	defer cancel()
 
 	started := time.Now()
 	s, err := startStack(ctx)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "e2e: start stack: %v\n", err)
+		cancel()
 		os.Exit(1)
 	}
 	liveStack = s
@@ -86,6 +86,7 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		s.close()
 		fmt.Fprintf(os.Stderr, "e2e: start app: %v\n", err)
+		cancel()
 		os.Exit(1)
 	}
 	liveApp = app
@@ -99,6 +100,7 @@ func TestMain(m *testing.M) {
 
 	app.stop()
 	s.close()
+	cancel()
 	os.Exit(code)
 }
 

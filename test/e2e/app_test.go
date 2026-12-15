@@ -290,9 +290,9 @@ func freePort() (int, error) {
 
 // tail returns the last few kilobytes of a log blob.
 func tail(value string) string {
-	const max = 4000
-	if len(value) <= max {
+	const maxTailBytes = 4000
+	if len(value) <= maxTailBytes {
 		return value
 	}
-	return value[len(value)-max:]
+	return value[len(value)-maxTailBytes:]
 }
