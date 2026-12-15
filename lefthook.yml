@@ -35,6 +35,14 @@ pre-commit:
       glob: "*.go"
       run: mise run lint:fmt {staged_files}
 
+    "[quality] shellcheck (staged)":
+      glob: "*.sh"
+      run: mise run lint:sh
+
+    "[quality] golangci-lint e2e (staged)":
+      glob: "test/e2e/*.go"
+      run: mise run lint:go:e2e
+
     "[quality] go mod tidy":
       glob: "*.{go,mod,sum}"
       run: mise run lint:mod

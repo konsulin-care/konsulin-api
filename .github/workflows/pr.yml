@@ -47,7 +47,7 @@ jobs:
       # file setting); every other tool version comes from mise.toml.
       - uses: ./.github/actions/setup-tools
         with:
-          tools: go golangci-lint
+          tools: go golangci-lint shellcheck
 
       # Formatting gate on changed files only — mirrors the "new issues"
       # philosophy of the golangci-lint gate below so pre-existing legacy files
@@ -82,6 +82,12 @@ jobs:
           version: ${{ steps.gcl.outputs.version }}
           only-new-issues: true
           args: --timeout=5m
+
+      - name: golangci-lint (nested test/e2e module)
+        run: mise run lint:go:e2e
+
+      - name: shellcheck
+        run: mise run lint:sh
 
       - name: go vet
         run: go vet ./...
