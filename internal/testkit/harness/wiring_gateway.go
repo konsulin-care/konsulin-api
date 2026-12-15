@@ -69,11 +69,19 @@ func wireGateway(
 		OwnPartyID:        cfg.Gateway.PartyID,
 		AutomationPartyID: cfg.Gateway.AutomationPartyID,
 	}
-	paymentUsecase := payments.NewPaymentUsecase(
-		cfg, patientClient, practitionerClient, invoiceClient,
-		practitionerRoleClient, slotClient, scheduleClient, bundleClient,
-		slotUsecase, gatewayDeps, logger,
-	)
+	paymentUsecase := payments.NewPaymentUsecase(payments.PaymentUsecaseDeps{
+		InternalConfig:             cfg,
+		PatientFhirClient:          patientClient,
+		PractitionerFhirClient:     practitionerClient,
+		InvoiceFhirClient:          invoiceClient,
+		PractitionerRoleFhirClient: practitionerRoleClient,
+		SlotFhirClient:             slotClient,
+		ScheduleFhirClient:         scheduleClient,
+		BundleFhirClient:           bundleClient,
+		SlotUsecase:                slotUsecase,
+		Gateway:                    gatewayDeps,
+		Logger:                     logger,
+	})
 
 	recorder := servicesCore.NewFHIRServiceRequestRecorder(serviceRequestClient)
 	invoker := servicesCore.NewInvoker(webhooks, nil, recorder)

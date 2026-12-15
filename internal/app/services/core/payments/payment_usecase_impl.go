@@ -47,6 +47,22 @@ type GatewayDeps struct {
 	AutomationPartyID string
 }
 
+// PaymentUsecaseDeps bundles the dependencies NewPaymentUsecase needs to build
+// the process-wide payment usecase singleton.
+type PaymentUsecaseDeps struct {
+	InternalConfig             *config.InternalConfig
+	PatientFhirClient          contracts.PatientFhirClient
+	PractitionerFhirClient     contracts.PractitionerFhirClient
+	InvoiceFhirClient          contracts.InvoiceFhirClient
+	PractitionerRoleFhirClient contracts.PractitionerRoleFhirClient
+	SlotFhirClient             contracts.SlotFhirClient
+	ScheduleFhirClient         contracts.ScheduleFhirClient
+	BundleFhirClient           bundleSvc.BundleFhirClient
+	SlotUsecase                contracts.SlotUsecaseIface
+	Gateway                    GatewayDeps
+	Logger                     *zap.Logger
+}
+
 type paymentUsecase struct {
 	InternalConfig             *config.InternalConfig
 	Log                        *zap.Logger
@@ -74,33 +90,21 @@ var (
 	oncePaymentUsecase     sync.Once
 )
 
-func NewPaymentUsecase(
-	internalConfig *config.InternalConfig,
-	patientFhirClient contracts.PatientFhirClient,
-	practitionerFhirClient contracts.PractitionerFhirClient,
-	invoiceFhirClient contracts.InvoiceFhirClient,
-	practitionerRoleFhirClient contracts.PractitionerRoleFhirClient,
-	slotFhirClient contracts.SlotFhirClient,
-	scheduleFhirClient contracts.ScheduleFhirClient,
-	bundleFhirClient bundleSvc.BundleFhirClient,
-	slotUsecase contracts.SlotUsecaseIface,
-	gatewayDeps GatewayDeps,
-	logger *zap.Logger,
-) contracts.PaymentUsecase {
+func NewPaymentUsecase(deps PaymentUsecaseDeps) contracts.PaymentUsecase {
 	oncePaymentUsecase.Do(func() {
 		instance := &paymentUsecase{
-			InternalConfig:             internalConfig,
-			Log:                        logger,
-			PatientFhirClient:          patientFhirClient,
-			PractitionerFhirClient:     practitionerFhirClient,
-			InvoiceFhirClient:          invoiceFhirClient,
-			PractitionerRoleFhirClient: practitionerRoleFhirClient,
-			SlotFhirClient:             slotFhirClient,
-			ScheduleFhirClient:         scheduleFhirClient,
-			BundleFhirClient:           bundleFhirClient,
-			SlotUsecase:                slotUsecase,
-			FHIRClient:                 fhir_http_client.New(logger),
-			Gateway:                    gatewayDeps,
+			InternalConfig:             deps.InternalConfig,
+			Log:                        deps.Logger,
+			PatientFhirClient:          deps.PatientFhirClient,
+			PractitionerFhirClient:     deps.PractitionerFhirClient,
+			InvoiceFhirClient:          deps.InvoiceFhirClient,
+			PractitionerRoleFhirClient: deps.PractitionerRoleFhirClient,
+			SlotFhirClient:             deps.SlotFhirClient,
+			ScheduleFhirClient:         deps.ScheduleFhirClient,
+			BundleFhirClient:           deps.BundleFhirClient,
+			SlotUsecase:                deps.SlotUsecase,
+			FHIRClient:                 fhir_http_client.New(deps.Logger),
+			Gateway:                    deps.Gateway,
 		}
 		paymentUsecaseInstance = instance
 	})

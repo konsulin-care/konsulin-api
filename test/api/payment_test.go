@@ -142,8 +142,11 @@ func paymentSettlementServer(t *testing.T, env *signatureEnv) *httptest.Server {
 	// The harness already booted the process-wide payment usecase; this call
 	// returns that same instance, so the handler writes through the app's fake
 	// Blaze and uses the app's config pointer.
-	usecase := payments.NewPaymentUsecase(env.app.Config, nil, nil, nil, nil, nil, nil, nil, nil,
-		payments.GatewayDeps{}, zap.NewNop())
+	usecase := payments.NewPaymentUsecase(payments.PaymentUsecaseDeps{
+		InternalConfig: env.app.Config,
+		Gateway:        payments.GatewayDeps{},
+		Logger:         zap.NewNop(),
+	})
 	require.NotNil(t, usecase, "the harness must have built the payment usecase")
 	sink, ok := usecase.(payments.SettlementEventSink)
 	require.True(t, ok, "the payment usecase must implement the settlement sink")

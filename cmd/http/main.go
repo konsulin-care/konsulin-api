@@ -280,19 +280,19 @@ func bootstrapingTheApp(bootstrap *config.Bootstrap) error {
 		gatewayDeps.Listings = gwWiring.client
 	}
 
-	paymentUsecase := payments.NewPaymentUsecase(
-		bootstrap.InternalConfig,
-		patientFhirClient,
-		practitionerFhirClient,
-		invoiceFhirClient,
-		practitionerRoleClient,
-		slotClient,
-		scheduleClient,
-		bundleClient,
-		slotUsecase,
-		gatewayDeps,
-		bootstrap.Logger,
-	)
+	paymentUsecase := payments.NewPaymentUsecase(payments.PaymentUsecaseDeps{
+		InternalConfig:             bootstrap.InternalConfig,
+		PatientFhirClient:          patientFhirClient,
+		PractitionerFhirClient:     practitionerFhirClient,
+		InvoiceFhirClient:          invoiceFhirClient,
+		PractitionerRoleFhirClient: practitionerRoleClient,
+		SlotFhirClient:             slotClient,
+		ScheduleFhirClient:         scheduleClient,
+		BundleFhirClient:           bundleClient,
+		SlotUsecase:                slotUsecase,
+		Gateway:                    gatewayDeps,
+		Logger:                     bootstrap.Logger,
+	})
 	paymentController := controllers.NewPaymentController(bootstrap.Logger, paymentUsecase)
 
 	scheduleController := controllers.NewScheduleController(slotUsecase, bootstrap.Logger)
