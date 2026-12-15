@@ -83,8 +83,7 @@ func (uc *paymentUsecase) servicePurchaseResolveParty(provider string) (string, 
 // Never panics.
 func (uc *paymentUsecase) servicePurchaseFindListing(
 	ctx context.Context,
-	partyID string,
-	name string,
+	partyID, name string,
 ) (*contracts.Listing, error) {
 	listing, err := uc.Gateway.Listings.FindListing(ctx, partyID, name)
 	if errors.Is(err, contracts.ErrListingNotFound) {

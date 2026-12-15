@@ -28,10 +28,7 @@ type appointmentResourceClient interface {
 func fetchResourceByID[T any](
 	ctx context.Context,
 	client appointmentResourceClient,
-	baseURL string,
-	resourceType string,
-	id string,
-	label string,
+	baseURL, resourceType, id, label string,
 ) (*T, error) {
 	// the id may arrive bare or reference-prefixed (e.g. "Appointment/appt-000");
 	// strip a matching prefix so the URL is never double-prefixed.

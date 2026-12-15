@@ -460,8 +460,7 @@ func (uc *paymentUsecase) handleAppointmentBooking(
 	precond *preconditionData,
 	appointment *fhir_dto.Appointment,
 	revalidatedSlot *fhir_dto.Slot,
-	slotID string,
-	requestID string,
+	slotID, requestID string,
 ) (*responses.AppointmentPaymentResponse, error) {
 	revalidatedSlot.Status = fhir_dto.SlotStatusBusyTentative
 	if _, updateErr := uc.SlotFhirClient.UpdateSlot(ctx, slotID, revalidatedSlot); updateErr != nil {
