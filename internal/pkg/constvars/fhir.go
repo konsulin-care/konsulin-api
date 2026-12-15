@@ -152,12 +152,12 @@ const (
 
 	// FhirResearchStudyCollaboratorOrganizationTagSystem indexes a
 	// collaborating Organization (tag code = bare Organization id).
-	FhirResearchStudyCollaboratorOrganizationTagSystem = "http://konsulin.care/fhir/CodeSystem/research-collaborator-organization" //NOSONAR
+	FhirResearchStudyCollaboratorOrganizationTagSystem = "http://konsulin.care/fhir/CodeSystem/research-collaborator-organization" // NOSONAR
 	// FhirResearchStudyCollaboratorPractitionerRoleTagSystem indexes a
 	// collaborating PractitionerRole (tag code = bare PractitionerRole id).
-	FhirResearchStudyCollaboratorPractitionerRoleTagSystem = "http://konsulin.care/fhir/CodeSystem/research-collaborator-practitioner-role" //NOSONAR
+	FhirResearchStudyCollaboratorPractitionerRoleTagSystem = "http://konsulin.care/fhir/CodeSystem/research-collaborator-practitioner-role" // NOSONAR
 	// FhirResearchRecruitedByOrganizationTagSystem tags a ResearchSubject (and
 	// every research QuestionnaireResponse) with the Organization id the
 	// participant was recruited through.
-	FhirResearchRecruitedByOrganizationTagSystem = "http://konsulin.care/fhir/CodeSystem/research-recruited-by-organization" //NOSONAR
+	FhirResearchRecruitedByOrganizationTagSystem = "http://konsulin.care/fhir/CodeSystem/research-recruited-by-organization" // NOSONAR
 )
