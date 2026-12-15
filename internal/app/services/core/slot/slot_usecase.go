@@ -40,25 +40,32 @@ type SlotUsecase struct {
 	logger            *zap.Logger
 }
 
-func NewSlotUsecase(
-	schedules contracts.ScheduleFhirClient,
-	locker contracts.LockerService,
-	slots contracts.SlotFhirClient,
-	practitionerRoles contracts.PractitionerRoleFhirClient,
-	practitioner contracts.PractitionerFhirClient,
-	bundles bundleSvc.BundleFhirClient,
-	config *config.InternalConfig,
-	logger *zap.Logger,
-) *SlotUsecase {
+// SlotUsecaseDeps groups the dependencies required to build a SlotUsecase.
+type SlotUsecaseDeps struct {
+	Schedules         contracts.ScheduleFhirClient
+	Locker            contracts.LockerService
+	Slots             contracts.SlotFhirClient
+	PractitionerRoles contracts.PractitionerRoleFhirClient
+	Practitioner      contracts.PractitionerFhirClient
+	Bundles           bundleSvc.BundleFhirClient
+	Config            *config.InternalConfig
+	Logger            *zap.Logger
+}
+
+// NewSlotUsecase builds a SlotUsecase from its grouped dependencies.
+// Parameters: deps carries the schedule, slot, practitioner, bundle clients,
+// locker, config and logger.
+// Returns: the constructed SlotUsecase.
+func NewSlotUsecase(deps SlotUsecaseDeps) *SlotUsecase {
 	return &SlotUsecase{
-		schedules:         schedules,
-		locker:            locker,
-		slots:             slots,
-		practitionerRoles: practitionerRoles,
-		practitioner:      practitioner,
-		bundles:           bundles,
-		config:            config,
-		logger:            logger,
+		schedules:         deps.Schedules,
+		locker:            deps.Locker,
+		slots:             deps.Slots,
+		practitionerRoles: deps.PractitionerRoles,
+		practitioner:      deps.Practitioner,
+		bundles:           deps.Bundles,
+		config:            deps.Config,
+		logger:            deps.Logger,
 	}
 }
 

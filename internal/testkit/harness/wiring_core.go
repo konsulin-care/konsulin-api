@@ -118,10 +118,16 @@ func wireCore(
 		panic("harness: build auth usecase: " + err.Error())
 	}
 
-	slotUsecase := slot.NewSlotUsecase(
-		scheduleClient, lockService, slotClient, practitionerRoleClient,
-		practitionerClient, bundleClient, cfg, logger,
-	)
+	slotUsecase := slot.NewSlotUsecase(slot.SlotUsecaseDeps{
+		Schedules:         scheduleClient,
+		Locker:            lockService,
+		Slots:             slotClient,
+		PractitionerRoles: practitionerRoleClient,
+		Practitioner:      practitionerClient,
+		Bundles:           bundleClient,
+		Config:            cfg,
+		Logger:            logger,
+	})
 	orgUsecase := organization.NewOrganizationUsecase(
 		practitionerClient, practitionerRoleClient, organizationClient,
 		bundleClient, cfg, logger,

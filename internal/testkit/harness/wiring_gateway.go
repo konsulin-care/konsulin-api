@@ -58,10 +58,16 @@ func wireGateway(
 	invoiceClient := invoicesFhir.NewInvoiceFhirClient(fhirBase, logger)
 	serviceRequestClient := serviceRequestsFhir.NewServiceRequestFhirClient(fhirBase, logger)
 
-	slotUsecase := slot.NewSlotUsecase(
-		scheduleClient, lockService, slotClient, practitionerRoleClient,
-		practitionerClient, bundleClient, cfg, logger,
-	)
+	slotUsecase := slot.NewSlotUsecase(slot.SlotUsecaseDeps{
+		Schedules:         scheduleClient,
+		Locker:            lockService,
+		Slots:             slotClient,
+		PractitionerRoles: practitionerRoleClient,
+		Practitioner:      practitionerClient,
+		Bundles:           bundleClient,
+		Config:            cfg,
+		Logger:            logger,
+	})
 	resolver := servicesCore.NewProviderResolver(&cfg.Gateway)
 	gatewayDeps := payments.GatewayDeps{
 		Webhooks:          webhooks,

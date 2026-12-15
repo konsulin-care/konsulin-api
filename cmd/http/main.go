@@ -264,7 +264,16 @@ func bootstrapingTheApp(bootstrap *config.Bootstrap) error {
 	// Initialize payment usecase and controller
 	invoiceFhirClient := invoicesFhir.NewInvoiceFhirClient(bootstrap.InternalConfig.FHIR.BaseUrl, bootstrap.Logger)
 
-	slotUsecase := slot.NewSlotUsecase(scheduleClient, lockService, slotClient, practitionerRoleClient, practitionerFhirClient, bundleClient, bootstrap.InternalConfig, bootstrap.Logger)
+	slotUsecase := slot.NewSlotUsecase(slot.SlotUsecaseDeps{
+		Schedules:         scheduleClient,
+		Locker:            lockService,
+		Slots:             slotClient,
+		PractitionerRoles: practitionerRoleClient,
+		Practitioner:      practitionerFhirClient,
+		Bundles:           bundleClient,
+		Config:            bootstrap.InternalConfig,
+		Logger:            bootstrap.Logger,
+	})
 
 	// Gateway deps for the payment usecase, built from the gateway federation
 	// clients plus the provider resolver bound to the configured aliases.
