@@ -52,7 +52,7 @@ func referralForbidden(format string, args ...any) error {
 // Communications are PUT-only, deterministic resources; a POST create with a
 // referral- id would let a caller forge an edge id (the hash would be ignored
 // by Blaze and the id would pass through unvalidated).
-func rejectReferralPOST(method string, bodyID string) error {
+func rejectReferralPOST(method, bodyID string) error {
 	if method == constvars.MethodPost && isReferralID(bodyID) {
 		return referralForbidden("forbidden: referral Communications cannot be created via POST")
 	}

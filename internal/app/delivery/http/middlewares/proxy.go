@@ -148,7 +148,7 @@ func sanitizeProxyPath(path string) (string, error) {
 	return path, nil
 }
 
-func doFHIRProxyRequest(r *http.Request, target string, client *http.Client) (resp *http.Response, respBody []byte, bodyBytes []byte, err error) {
+func doFHIRProxyRequest(r *http.Request, target string, client *http.Client) (resp *http.Response, respBody, bodyBytes []byte, err error) {
 	path, err := sanitizeProxyPath(strings.TrimPrefix(r.URL.Path, "/fhir/"))
 	if err != nil {
 		return nil, nil, nil, exceptions.ErrCreateHTTPRequest(err)
