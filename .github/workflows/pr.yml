@@ -51,19 +51,13 @@ jobs:
 
       # Formatting gate on changed files only — mirrors the "new issues"
       # philosophy of the golangci-lint gate below so pre-existing legacy files
-      # never block a PR, while new code must be gofumpt-clean.
+      # never block a PR, while new code must be gofumpt-clean. Delegates to
+      # the shared lint:fmt task (identical to the pre-push gate), whose script
+      # skips paths that no longer exist so deleted files never break the run.
       - name: gofumpt formatting check (changed files)
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: |
-          base=$(git merge-base HEAD "origin/$BASE_REF" 2>/dev/null || echo HEAD)
-          files=$(git diff --name-only "$base" HEAD -- '*.go' || true)
-          if [ -n "$files" ]; then
-            violations=$(printf '%s\n' "$files" | xargs -d '\n' go tool gofumpt -l)
-            test -z "$violations" || { echo "gofumpt violations:"; echo "$violations"; exit 1; }
-          else
-            echo "no Go files changed vs $base"
-          fi
+        run: mise run lint:fmt --base "origin/$BASE_REF"
 
       - name: go mod tidy check
         run: |
