@@ -25,7 +25,7 @@ func associatedPartyExtension(role, party string) string {
 // Parameters: parties are collaborator party references; roleParties are
 // associatedParty entries carrying another role; tags are "system|code" pairs.
 // Returns: the resource JSON.
-func collaboratorStudy(parties, roleParties []string, tags []string) string {
+func collaboratorStudy(parties, roleParties, tags []string) string {
 	extensions := make([]string, 0, len(parties)+len(roleParties))
 	for _, party := range parties {
 		extensions = append(extensions, associatedPartyExtension(constvars.FhirResearchStudyPartyRoleCollaborator, party))

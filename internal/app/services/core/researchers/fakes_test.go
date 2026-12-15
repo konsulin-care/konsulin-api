@@ -234,7 +234,7 @@ type fakeOrganizationFhirClient struct {
 }
 
 // FindAll returns the configured organizations.
-func (f *fakeOrganizationFhirClient) FindAll(_ context.Context, _ string, _ string, _, _ int) ([]fhir_dto.Organization, int, error) {
+func (f *fakeOrganizationFhirClient) FindAll(_ context.Context, _, _ string, _, _ int) ([]fhir_dto.Organization, int, error) {
 	return nil, 0, nil
 }
 
