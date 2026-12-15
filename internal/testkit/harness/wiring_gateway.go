@@ -79,9 +79,15 @@ func wireGateway(
 	invoker := servicesCore.NewInvoker(webhooks, nil, recorder)
 	limiter := servicesCore.NewServiceLimiter(redisRepository)
 	results := servicesCore.NewResultUsecase(serviceRequestClient, &cfg.Gateway, logger)
-	servicesController := controllers.NewServicesController(
-		logger, nil, resolver, limiter, invoker, results, cfg.Gateway, cfg,
-	)
+	servicesController := controllers.ServicesControllerDeps{
+		Logger:     logger,
+		Resolver:   resolver,
+		Limiter:    limiter,
+		Invoker:    invoker,
+		Results:    results,
+		GatewayEnv: cfg.Gateway,
+		Config:     cfg,
+	}.Build()
 
 	fhirClient := fhir_http_client.New(logger)
 	referralUsecase := controllers.NewReferralUsecase(

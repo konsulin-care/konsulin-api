@@ -103,29 +103,6 @@ func (d ServicesControllerDeps) Build() *ServicesController {
 	}
 }
 
-// NewServicesController builds the controller over the T30 directory, T33
-// resolver, T37 limiter, T34 invoker and the T36B result usecase serving
-// owner-only request reads, plus the gateway env used to reverse-map a
-// party id to the alias segment its POST path uses. Logger, limiter,
-// invoker, results and cfg may be nil (fail closed / quota 0 = unlimited).
-// Returns a controller ready to mount. Never panics.
-func NewServicesController(logger *zap.Logger, directory contracts.ListingDirectory,
-	resolver *services.ProviderResolver, limiter *services.ServiceLimiter,
-	invoker *services.Invoker, results *services.ResultUsecase,
-	gatewayEnv config.AppGateway, cfg *config.InternalConfig,
-) *ServicesController {
-	return ServicesControllerDeps{
-		Logger:     logger,
-		Directory:  directory,
-		Resolver:   resolver,
-		Limiter:    limiter,
-		Invoker:    invoker,
-		Results:    results,
-		GatewayEnv: gatewayEnv,
-		Config:     cfg,
-	}.Build()
-}
-
 // ListServices serves GET /api/v1/services: the T30 cached webhook
 // listings filtered to the rows whose POST path at least one caller role
 // is granted by Casbin Enforce. A nil enforcer or missing roles fail

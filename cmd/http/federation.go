@@ -261,8 +261,16 @@ func newServicesController(bootstrap *config.Bootstrap, gatewayEnv config.AppGat
 	invoker := services.NewInvoker(hooks, directory, recorder)
 	limiter := services.NewServiceLimiter(redisRepo)
 	results := services.NewResultUsecase(srClient, &gatewayEnv, logger)
-	return controllers.NewServicesController(logger, directory,
-		services.NewProviderResolver(&gatewayEnv), limiter, invoker, results, gatewayEnv, cfg)
+	return controllers.ServicesControllerDeps{
+		Logger:     logger,
+		Directory:  directory,
+		Resolver:   services.NewProviderResolver(&gatewayEnv),
+		Limiter:    limiter,
+		Invoker:    invoker,
+		Results:    results,
+		GatewayEnv: gatewayEnv,
+		Config:     cfg,
+	}.Build()
 }
 
 // newReferralController builds the T66 referral controller over the
