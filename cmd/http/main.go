@@ -140,6 +140,7 @@ func main() {
 	// Shutdown the bootstrap components gracefully
 	err = bootstrap.Shutdown(shutdownCtx)
 	if err != nil {
+		cancel()
 		log.Fatalf("Error during shutdown: %v", err)
 	}
 

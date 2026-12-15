@@ -28,11 +28,11 @@ type redisRepository struct {
 	Log    *zap.Logger
 }
 
-func NewRedisRepository(Client *redis.Client, Logger *zap.Logger) contracts.RedisRepository {
+func NewRedisRepository(client *redis.Client, logger *zap.Logger) contracts.RedisRepository {
 	onceRedisRepository.Do(func() {
 		instance := &redisRepository{
-			Client: Client,
-			Log:    Logger,
+			Client: client,
+			Log:    logger,
 		}
 		redisRepositoryInstance = instance
 	})

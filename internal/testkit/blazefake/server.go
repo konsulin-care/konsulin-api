@@ -184,11 +184,12 @@ func (s *Server) handleType(w http.ResponseWriter, r *http.Request, body []byte,
 		return
 	}
 	data, err := decodeResource(body)
-	if r.Method != http.MethodPost {
+	switch {
+	case r.Method != http.MethodPost:
 		s.writeJSON(w, encoding, http.StatusMethodNotAllowed, notFoundOutcome(""))
-	} else if err != nil {
+	case err != nil:
 		s.writeJSON(w, encoding, http.StatusBadRequest, notFoundOutcome("Invalid resource."))
-	} else {
+	default:
 		id, _ := data["id"].(string)
 		s.writeCreate(w, encoding, resourceType, id, data)
 	}
