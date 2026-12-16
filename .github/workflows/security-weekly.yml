@@ -58,12 +58,13 @@ jobs:
           ZAP_API_KEY: ${{ vars.CI_SUPERADMIN_API_KEY }}
         run: |
           mkdir -p zap
+          chmod 777 zap
           set +e
           docker run --rm \
             --network konsulin-ci-net \
             -e ZAP_API_KEY \
             -v "$PWD:/zap/wrk:rw" \
-            ghcr.io/zaproxy/zaproxy:v2.17.0 \
+            ghcr.io/zaproxy/zaproxy:2.17.1 \
             zap-api-scan.py \
             -t /zap/wrk/tmp/openapi.json \
             -f openapi \
