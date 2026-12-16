@@ -129,7 +129,10 @@ jobs:
 
       # Non-blocking: repository secrets + misconfiguration hygiene. Reported
       # as SARIF into Code Scanning instead of hard-failing the PR (push
-      # protection already blocks committed secrets at the source).
+      # protection already blocks committed secrets at the source). The
+      # explicit `category` keeps the alert identity stable across workflow
+      # and job renames and matches the weekly Trivy filesystem scan, so Code
+      # Scanning can diff PR and base-branch configurations.
       - name: Trivy secrets & config scan (SARIF)
         if: always()
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -148,6 +151,7 @@ jobs:
         if: hashFiles('trivy/trivy-secret-config.sarif') != ''
         with:
           sarif_file: trivy/trivy-secret-config.sarif
+          category: trivy-fs
 
       # No Semgrep CI step: the Semgrep GitHub App posts its findings on every
       # PR via its own check run (see workflows README).
@@ -292,7 +296,9 @@ jobs:
 
       # Blocking image scan: catches OS-level CVEs in the runtime base image
       # that `trivy fs` (source tree) cannot see. SARIF is uploaded even when
-      # the scan fails so findings always surface in Code Scanning.
+      # the scan fails so findings always surface in Code Scanning. The
+      # explicit `category` keeps the alert identity stable across workflow
+      # and job renames.
       - name: Trivy image scan (blocking + SARIF)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -311,6 +317,7 @@ jobs:
         if: hashFiles('trivy/trivy-image.sarif') != ''
         with:
           sarif_file: trivy/trivy-image.sarif
+          category: trivy-image
 
       # Always upload SARIF as artifact so CVEs are inspectable when the
       # blocking scan fails (Trivy may exit before writing Code Scanning output).
