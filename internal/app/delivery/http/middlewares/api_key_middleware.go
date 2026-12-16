@@ -2,7 +2,6 @@ package middlewares
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/subtle"
 	"net/http"
 
@@ -16,14 +15,14 @@ import (
 const HeaderAPIKey = "x-api-key"
 
 // validAPIKey reports whether got equals the configured want key. An empty
-// configured key never matches, and the comparison is constant-time.
+// configured key never matches. The raw key bytes are compared in constant
+// time; a length mismatch is rejected up front, which only reveals the
+// configured key's length.
 func validAPIKey(got, want string) bool {
 	if want == "" {
 		return false
 	}
-	gotHash := sha256.Sum256([]byte(got))
-	wantHash := sha256.Sum256([]byte(want))
-	return subtle.ConstantTimeCompare(gotHash[:], wantHash[:]) == 1
+	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
 // rejectAPIKey logs a warning with request metadata and writes an error
