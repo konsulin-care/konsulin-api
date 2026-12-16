@@ -128,7 +128,7 @@ Security-relevant tool versions are pinned, not floating:
 | `ssh-action` | commit SHA `0ff4204d…` `# v1.2.5` | Renovate (github-actions) |
 | Trivy binary version | `v0.74.0` (action input) | Renovate (regex manager via the `# renovate:` annotation above each `version:` input) |
 | `actionlint` (mise, lefthook hook) | `v1.7.12` | Renovate (mise manager) |
-| ZAP image | `ghcr.io/zaproxy/zaproxy:v2.17.0` | Renovate (regex manager) |
+| ZAP image | `ghcr.io/zaproxy/zaproxy:2.17.1` | Renovate (regex manager) |
 
 **SHA + tag comment pattern.** `trivy-action` is pinned to a full commit SHA
 with a `# v0.36.0` comment because the March 2026 supply-chain incident
