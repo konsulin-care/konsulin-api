@@ -204,9 +204,12 @@ jobs:
       - name: OWASP ZAP baseline scan
         run: |
           mkdir -p zap
-          chmod 777 zap
+          # ZAP image runs as uid 1000; match the runner's group and grant
+          # group write only — never make the report dir world-writable.
+          chmod 775 zap
           docker run --rm \
             --network konsulin-ci-net \
+            --user "1000:$(id -g)" \
             -v "$PWD/zap:/zap/wrk:rw" \
             ghcr.io/zaproxy/zaproxy:2.17.1 \
             zap-baseline.py -t http://app:3200 \
