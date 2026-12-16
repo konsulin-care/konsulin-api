@@ -139,7 +139,7 @@ jobs:
           # renovate: datasource=github-releases depName=aquasecurity/trivy
           version: v0.74.0
           severity: HIGH,CRITICAL
-          scanners: secret,config
+          scanners: secret,misconfig
           format: sarif
           output: trivy/trivy-secret-config.sarif
 
