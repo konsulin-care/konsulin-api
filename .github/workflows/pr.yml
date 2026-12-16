@@ -124,6 +124,7 @@ jobs:
           hide-progress: true
 
       - name: Ensure trivy out dir
+        if: always()
         run: mkdir -p trivy
 
       # Non-blocking: repository secrets + misconfiguration hygiene. Reported
