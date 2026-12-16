@@ -20,7 +20,7 @@ pr.yml ──► quality / static-security / codeql / integration / e2e / build
 weekly (cron Mon 03:00 UTC)
       │
       ▼
-security-weekly.yml ──► zap-and-regression + fuzz jobs
+security-weekly.yml ──► zap-api-scan + fuzz jobs
 ```
 
 ## Workflows
@@ -62,10 +62,14 @@ code with fork-influenced inputs and is a known secret-leak vector.
 
 Runs Mondays 03:00 UTC on the default branch (also `workflow_dispatch`):
 
-- **`zap-and-regression` job**: disposable env → OWASP ZAP active API scan
-  against the generated OpenAPI document (informational, SARIF) → govulncheck +
-  Trivy freshness scans (SARIF). ZAP *complements* the Go API scenario tests;
-  it never replaces them.
+- **`zap-api-scan` job**: disposable env → OWASP ZAP active API scan
+  against the generated OpenAPI document (report JSON/HTML published as the
+  `zap-api-scan` artifact only, not uploaded as SARIF) → govulncheck + Trivy
+  freshness scans. The weekly Trivy SARIF upload uses the explicit category
+  `trivy-fs`, shared with the PR `static-security` scan, so Code Scanning can
+  diff PR and base-branch configurations (the PR image scan uses
+  `trivy-image`). ZAP *complements* the Go API scenario tests; it never
+  replaces them.
 - **`fuzz` job**: coverage-guided Go fuzzing over the service-layer parse
   entry points (FHIR bundle/invoice responses, Xendit callbacks, webhook
   bodies), 2m budget per package. A crasher fails the run — triage the saved
@@ -99,7 +103,7 @@ fast and deterministic.
 
 Environment secrets live under **Settings → Environments → "Pull Request
 Screening"**; only jobs that declare `environment: "Pull Request Screening"`
-(currently the weekly `zap-and-regression` job) can read them. The PR
+(currently the weekly `zap-api-scan` job) can read them. The PR
 `integration` job consumes repository *variables* (`vars.*`) and therefore
 skips itself on fork PRs.
 
