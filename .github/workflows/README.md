@@ -118,6 +118,11 @@ skips itself on fork PRs.
   Revisit only if it starts producing duplicate/low-value findings.
 - **CodeRabbit** remains the PR review assistant (`.coderabbit.yaml`), not a
   blocking gate.
+- **ZAP runs as uid 1000 inside the container.** The `zaproxy/zaproxy` image's
+  `zap` user owns `/home/zap` and `/zap`, so the scan steps pass
+  `--user "1000:$(id -g)"` and keep the report dir group-writable
+  (`chmod 775 zap`). Never grant world-writable permissions: SonarCloud flags
+  them as `githubactions:S2612` and the quality gate fails the security rating.
 
 ### Pinning policy
 
