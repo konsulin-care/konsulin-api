@@ -3,10 +3,11 @@ package utils
 import (
 	"errors"
 	"fmt"
-	"konsulin-service/internal/pkg/constvars"
-	"konsulin-service/internal/pkg/dto/responses"
-	"konsulin-service/internal/pkg/exceptions"
 	"net/http"
+
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/dto/responses"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/exceptions"
 
 	"github.com/goccy/go-json"
 	"go.uber.org/zap"
@@ -19,7 +20,7 @@ func BuildPaginationResponse(total, page, pageSize int, baseURL string) *respons
 		PageSize: pageSize,
 	}
 
-	if (page)*pageSize <= total {
+	if page*pageSize <= total {
 		pagination.NextURL = fmt.Sprintf(constvars.AppPaginationUrlFormat, baseURL, page+1, pageSize)
 	}
 	if page > 1 {

@@ -21,6 +21,7 @@ const (
 	LoggingEndpointKey   = "endpoint"
 	LoggingUserAgentKey  = "user_agent"
 	LoggingRemoteAddrKey = "remote_addr"
+	LoggingClientIPKey   = "client_ip"
 	LoggingStatusCodeKey = "status_code"
 	LoggingDurationKey   = "duration_ms"
 	LoggingSuccessKey    = "success"

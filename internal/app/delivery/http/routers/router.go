@@ -3,13 +3,15 @@ package routers
 import (
 	"encoding/json"
 	"fmt"
-	"konsulin-service/internal/app/config"
-	"konsulin-service/internal/app/delivery/http/controllers"
-	"konsulin-service/internal/app/delivery/http/middlewares"
-	"konsulin-service/internal/pkg/buildinfo"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/konsulin-care/konsulin-api/internal/app/config"
+	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
+	"github.com/konsulin-care/konsulin-api/internal/app/delivery/http/controllers"
+	"github.com/konsulin-care/konsulin-api/internal/app/delivery/http/middlewares"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/buildinfo"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/cors"
@@ -17,17 +19,49 @@ import (
 	"go.uber.org/zap"
 )
 
+// Controllers bundles everything SetupRoutes needs beyond the router,
+// config, logger, and middlewares. The zero value is valid: nil controller
+// pointers are tolerated at registration time (route handlers only run when
+// a request matches), and later tasks can add fields without touching
+// existing call sites.
+type Controllers struct {
+	Auth         *controllers.AuthController
+	Payment      *controllers.PaymentController
+	Schedule     *controllers.ScheduleController
+	Organization *controllers.OrganizationController
+	Purge        *controllers.PurgeController
+	Federation   *controllers.FederationController
+	Services     *controllers.ServicesController
+	Referral     *controllers.ReferralController
+	Research     *controllers.ResearchController
+	Gateway      contracts.GatewayStatus
+}
+
+// registeredResearch holds the research controller published by
+// cmd/http's registerResearch during bootstrap: main.go does not pass
+// ctrls into that function, so the controller reaches SetupRoutes through
+// this variable when Controllers.Research is unset. Zero value nil:
+// attachResearchRouter then registers nothing and chi answers 404.
+var registeredResearch *controllers.ResearchController
+
+// RegisterResearch publishes the research controller for SetupRoutes to
+// mount when Controllers.Research is nil. Call it during bootstrap, before
+// SetupRoutes.
+// Parameters: ctrl is the controller to mount (nil clears the fallback).
+// Returns nothing; never panics.
+func RegisterResearch(ctrl *controllers.ResearchController) {
+	registeredResearch = ctrl
+}
+
+// SetupRoutes wires the middleware chain and registers every route on the
+// given mux. Controllers is passed as a struct so new dependencies can be
+// added without changing the parameter list.
 func SetupRoutes(
 	router *chi.Mux,
 	internalConfig *config.InternalConfig,
 	logger *zap.Logger,
 	middlewares *middlewares.Middlewares,
-	authController *controllers.AuthController,
-	paymentController *controllers.PaymentController,
-	webhookController *controllers.WebhookController,
-	scheduleController *controllers.ScheduleController,
-	organizationController *controllers.OrganizationController,
-	purgeController *controllers.PurgeController,
+	ctrls Controllers,
 ) {
 	// Liveness endpoint. Registered AFTER the middleware chain: chi requires
 	// all Use() calls to precede any route registration on the same mux, so a
@@ -78,16 +112,24 @@ func SetupRoutes(
 	router.Route(endpointPrefix, func(r chi.Router) {
 		r.Route(versionPrefix, func(r chi.Router) {
 			r.Route("/auth", func(r chi.Router) {
-				attachAuthRoutes(r, middlewares, authController)
+				attachAuthRoutes(r, middlewares, ctrls.Auth)
 			})
 
-			attachPaymentRouter(r, middlewares, paymentController)
-			attachScheduleRouter(r, middlewares, scheduleController)
-			attachWebhookRouter(r, middlewares, webhookController)
-			attachOrganizationRoutes(r, middlewares, organizationController)
-			attachPrivacyRouter(r, purgeController)
-
-			r.Mount("/tx", middlewares.TxProxy(internalConfig.FHIR.TerminologyServerBaseUrl))
+			attachPaymentRouter(r, middlewares, ctrls.Payment, ctrls.Gateway)
+			attachScheduleRouter(r, middlewares, ctrls.Schedule)
+			// T50: the legacy WebhookController is gone; the temporary /hook
+			// aliases bind to the same services controller as the canonical routes.
+			attachWebhookRouter(r, middlewares, ctrls.Services)
+			attachOrganizationRoutes(r, middlewares, ctrls.Organization)
+			attachPrivacyRouter(r, ctrls.Purge)
+			attachFederationRouter(r, ctrls.Federation, ctrls.Gateway, logger)
+			attachServicesRouter(r, middlewares, ctrls.Services, ctrls.Gateway)
+			attachReferralRouter(r, middlewares, ctrls.Referral, ctrls.Gateway)
+			research := ctrls.Research
+			if research == nil {
+				research = registeredResearch
+			}
+			attachResearchRouter(r, middlewares, research, ctrls.Gateway)
 		})
 	})
 

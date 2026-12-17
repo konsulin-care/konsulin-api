@@ -1,9 +1,10 @@
 package utils
 
 import (
-	"konsulin-service/internal/pkg/dto/responses"
-	"konsulin-service/internal/pkg/fhir_dto"
 	"strings"
+
+	"github.com/konsulin-care/konsulin-api/internal/pkg/dto/responses"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_dto"
 )
 
 func ConvertOrganizationToClinicDetailResponse(org fhir_dto.Organization) responses.Clinic {

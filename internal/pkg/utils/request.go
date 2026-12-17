@@ -3,13 +3,14 @@ package utils
 import (
 	"encoding/json"
 	"fmt"
-	"konsulin-service/internal/pkg/constvars"
-	"konsulin-service/internal/pkg/dto/requests"
-	"konsulin-service/internal/pkg/dto/responses"
-	"konsulin-service/internal/pkg/fhir_dto"
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/dto/requests"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/dto/responses"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_dto"
 )
 
 func ParseJSONBody(body []byte) (map[string]interface{}, error) {
@@ -55,7 +56,7 @@ func BuildQueryParamsRequest(r *http.Request) *requests.QueryParams {
 	}
 }
 
-func BuildFhirPatientRegistrationRequest(_ string, email string) *fhir_dto.Patient {
+func BuildFhirPatientRegistrationRequest(_, email string) *fhir_dto.Patient {
 	return &fhir_dto.Patient{
 		ResourceType: constvars.ResourcePatient,
 		Telecom: []fhir_dto.ContactPoint{
@@ -124,7 +125,7 @@ func BuildFhirPatientUpdateProfileRequest(request *requests.UpdateProfile, patie
 	}
 }
 
-func BuildFhirPractitionerRegistrationRequest(_ string, email string) *fhir_dto.Practitioner {
+func BuildFhirPractitionerRegistrationRequest(_, email string) *fhir_dto.Practitioner {
 	return &fhir_dto.Practitioner{
 		ResourceType: constvars.ResourcePractitioner,
 		Telecom: []fhir_dto.ContactPoint{

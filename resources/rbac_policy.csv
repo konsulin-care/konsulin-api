@@ -21,10 +21,14 @@ p, Clinic Admin, POST, /fhir/Schedule
 p, Clinic Admin, GET, /fhir/Slot
 p, Clinic Admin, PUT, /fhir/Slot
 p, Clinic Admin, POST, /api/v1/auth/magiclink
+p, Clinic Admin, POST, /api/v1/referrals
+p, Clinic Admin, GET, /api/v1/referrals/incoming
+p, Clinic Admin, POST, /api/v1/referrals/incoming
 p, Guest, GET, /fhir/Media
 p, Guest, GET, /fhir/HealthcareService
 p, Guest, GET, /fhir/Location
 p, Guest, GET, /fhir/Organization
+p, Guest, GET, /fhir/Organization/archetype
 p, Guest, POST, /fhir/Patient
 p, Guest, GET, /fhir/PractitionerRole
 p, Guest, GET, /fhir/Questionnaire
@@ -33,8 +37,10 @@ p, Guest, POST, /fhir/QuestionnaireResponse
 p, Guest, GET, /fhir/ResearchStudy
 p, Guest, GET, /fhir/Slot
 p, Guest, GET, /fhir/metadata
+p, Guest, POST, /api/v1/services/automation/interpret
+p, Guest, POST, /api/v1/services/automation/modify-profile
+p, Guest, POST, /api/v1/services/automation/update-avatar
 p, Guest, POST, /hook/synchronous/modify-profile
-p, Guest, POST, /hook/synchronous/send-magiclink
 p, Patient, GET, /fhir/Appointment
 p, Patient, POST, /fhir/Appointment
 p, Patient, GET, /fhir/Communication
@@ -71,6 +77,10 @@ p, Patient, GET, /fhir/Slot
 p, Patient, POST, /fhir/Slot
 p, Patient, PUT, /fhir/Slot
 p, Patient, PUT, /fhir/Condition
+p, Patient, POST, /api/v1/research/studies
+p, Patient, POST, /api/v1/services/automation/interpret
+p, Patient, POST, /api/v1/services/automation/modify-profile
+p, Patient, POST, /api/v1/services/automation/update-avatar
 p, Patient, POST, /hook/synchronous/modify-profile
 p, Patient, POST, /hook/synchronous/update-avatar
 p, Patient, DELETE, /privacy/purge
@@ -101,9 +111,14 @@ p, Practitioner, GET, /fhir/QuestionnaireResponse
 p, Practitioner, GET, /fhir/ResearchStudy
 p, Practitioner, GET, /fhir/Slot
 p, Practitioner, PUT, /fhir/Schedule
+p, Practitioner, POST, /api/v1/referrals
+p, Practitioner, GET, /api/v1/referrals/incoming
+p, Practitioner, POST, /api/v1/referrals/incoming
+p, Practitioner, POST, /api/v1/services/automation/interpret
+p, Practitioner, POST, /api/v1/services/automation/modify-profile
+p, Practitioner, POST, /api/v1/services/automation/update-avatar
 p, Practitioner, POST, /hook/synchronous/modify-profile
 p, Practitioner, POST, /hook/synchronous/update-avatar
-p, Practitioner, GET, /api/v1/tx
 p, Researcher, GET, /fhir/PlanDefinition
 p, Researcher, POST, /fhir/PlanDefinition
 p, Researcher, PUT, /fhir/PlanDefinition
@@ -117,6 +132,11 @@ p, Researcher, POST, /fhir/ResearchStudy
 p, Researcher, PUT, /fhir/ResearchStudy
 p, Researcher, GET, /fhir/Consent
 p, Researcher, GET, /fhir/ResearchSubject
+p, Researcher, GET, /api/v1/research/requests
+p, Researcher, POST, /api/v1/research/requests
+p, Researcher, GET, /api/v1/research/researchers
+p, Researcher, POST, /api/v1/research/researchers
+p, Researcher, POST, /api/v1/research/organizations
 p, Superadmin, POST, /fhir/Appointment
 p, Superadmin, PUT, /fhir/Condition
 p, Superadmin, GET, /fhir/HealthcareService
@@ -159,5 +179,5 @@ p, Superadmin, PUT, /fhir/Schedule
 p, Superadmin, GET, /fhir/Slot
 p, Superadmin, PUT, /fhir/Slot
 p, Superadmin, GET, /fhir/metadata
+p, Superadmin, POST, /api/v1/services/automation/send-wa-link
 p, Superadmin, POST, /hook/synchronous/send-wa-link
-p, Superadmin, GET, /api/v1/tx

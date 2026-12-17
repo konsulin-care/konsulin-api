@@ -22,7 +22,6 @@ The backend aims for a **Clean Architecture** pattern with **API Gateway** desig
 - **FHIR Integration**: Blaze FHIR server for healthcare data storage (FHIR R4 compliant)
 - **Authentication**: SuperTokens with magic link authentication
 - **Authorization**: Role-based access control (RBAC) using Casbin
-- **Payment Processing**: Xendit payment gateway integration
 - **Session Management**: Redis-based session storage
 
 ## Features
@@ -30,17 +29,16 @@ The backend aims for a **Clean Architecture** pattern with **API Gateway** desig
 - **Psychological Instruments**: Access to various psychometric tools and assessments
 - **Digital Interventions**: Evidence-based exercises for self-compassion, mindfulness, and mental health
 - **Appointment Management**: Schedule and manage appointments with psychologists
-- **Payment Gateway**: Secure payment processing for healthcare services
 - **FHIR-Compliant Health Records**: Comprehensive health record management using FHIR R4 standards
 - **Role-Based Access Control**: Fine-grained permissions system with multiple user roles
 
 ## Technology Stack
 
 ### Core Technologies
-- **Language**: Go 1.26 (managed via mise)
+- **Language**: Go (version pinned in `go.mod`, installed by mise via the go.mod idiomatic version file)
 - **HTTP Router**: Chi v5
 - **Architecture**: Clean Architecture with API Gateway pattern
-- **Toolchain**: [mise](https://mise.jdx.dev) for reproducible, version-pinned tooling (Go, golangci-lint, pre-commit)
+- **Toolchain**: [mise](https://mise.jdx.dev) for reproducible, version-pinned tooling (Go, golangci-lint, lefthook)
 
 ### Data Storage
 - **Primary Data**: Blaze FHIR Server (FHIR R4 compliant)
@@ -52,10 +50,6 @@ The backend aims for a **Clean Architecture** pattern with **API Gateway** desig
 - **Authorization**: Casbin RBAC
 - **Session Management**: Redis-based sessions
 - **API Keys**: Custom implementation for superadmin access
-
-### External Integrations
-- **Payment Gateway**: Xendit
-- **Messaging**: RabbitMQ (email, WhatsApp notifications)
 
 ## Prerequisites
 
@@ -72,23 +66,57 @@ cd be-konsulin
 ```
 
 ### 2. Install Mise-Managed Tools
-All tool versions are pinned in `.mise.toml` for reproducible environments. Run:
+All tool versions are pinned in `mise.toml` for reproducible environments. Run:
 ```bash
 mise install
 ```
-This installs Go, golangci-lint, and pre-commit at their pinned versions.
+This installs Go, golangci-lint, lefthook, hadolint, actionlint and yq at their pinned versions.
 
-### 3. Install Pre-Commit Hooks
-Quality gates run automatically before every commit:
+### 3. Git Hooks (lefthook)
+Quality gates run automatically before every commit and push. `mise install` also
+installs the hooks through mise's `postinstall` hook, so normally nothing else is
+needed. To (re)install them by hand:
 ```bash
-pre-commit install
+mise run hooks:install   # equivalent to `lefthook install`
 ```
-Hooks enforce:
-- **golangci-lint**: gocognit (complexity <15), goconst (duplicate literals), dupl (code duplication), govet, staticcheck, errcheck
+`mise run setup` installs the hooks too.
+
+**pre-commit** (fast, ~10s, no tests):
+- **file hygiene**: trailing whitespace, end-of-file newline, large files, YAML parsing — fixes are re-staged automatically
+- **golangci-lint**: gocognit and gocyclo (complexity <= 15), goconst (duplicate literals), dupl (code duplication), govet, staticcheck, errcheck — new code vs `HEAD` only
 - **gofumpt**: strict Go formatting
 - **go mod tidy**: prevents dependency drift
-- **go test**: runs unit tests on changed modules
-- **pre-commit-hooks**: file size, YAML, EOF, whitespace checks
+- **hadolint**: Dockerfile lint (only when a Dockerfile is staged)
+- **actionlint**: workflow lint (only when a workflow is staged)
+
+**pre-push** (comprehensive, in order):
+- golangci-lint and gofumpt over the whole branch diff vs `origin/develop`
+- `go test -race ./...`
+- API scenario suite (`./test/api/...`, no Docker)
+- govulncheck
+
+Every gate is a mise task, so you can run them without committing:
+```bash
+mise run lint          # all linters over the whole repo
+mise run lint:go --base origin/develop
+mise run test
+mise run test:api
+mise run test:e2e        # live journeys on testcontainers (needs Docker)
+mise run docs:openapi    # regenerate tmp/openapi.json from docs/api
+mise run vuln
+```
+
+API testing is Go-only and has three tiers: unit tests, `test/api` scenarios
+against the real router with in-process fakes, and `test/e2e` live journeys on
+testcontainers. See [test/AGENTS.md](test/AGENTS.md) for the scenario catalog
+and conventions. The HTTP contract lives in the contract-only OpenCollection
+tree under [docs/api](docs/api); see [docs/api/AGENTS.md](docs/api/AGENTS.md).
+
+> **GUI git clients:** hooks shell out to `mise`, so the client needs mise on
+> its `PATH` (mise activated in the shell profile, or `mise activate --shims`).
+> Without it the hooks fail with "lefthook: command not found". Bypassing the
+> hooks with `git commit --no-verify` / `git push --no-verify` is not a way out —
+> CI enforces the same gates.
 
 ### 4. Install Go Dependencies
 ```bash
@@ -103,14 +131,15 @@ cp .env.example .env
 
 `.env` is the **single source of truth**: it feeds both the API Gateway (loaded at startup via `godotenv`) and `docker compose` (via variable interpolation with sane fallbacks).
 
-`.env.example` documents every variable in four sections:
+`.env.example` documents every variable in five sections:
 
-1. **MINIMUM — copy & run** — the only values needed for local development. The Redis/RabbitMQ credentials are pre-filled to match `docker-compose.yml`; generate your own `APP_JWT_SECRET` and `SUPERADMIN_API_KEY`.
+1. **MINIMUM — copy & run** — the only values needed for local development. The Redis credentials are pre-filled to match `docker-compose.yml`; generate your own `APP_JWT_SECRET` and `SUPERADMIN_API_KEY`.
 2. **REQUIRED IN NON-LOCAL** — enforced at boot by `validateNonDevConfig`/`validateNonDevDriverConfig`. Missing any of these outside `local`/`dev`/`test` environments stops the server.
-3. **FUNCTIONALLY REQUIRED** — not boot-validated, but payment callbacks, the webhook service, and dashboard provisioning break without them.
+3. **FUNCTIONALLY REQUIRED** — not boot-validated, but the webhook service and dashboard provisioning break without them.
 4. **OPTIONAL** — commented out, each with its baked-in default; uncomment to override.
+5. **GATEWAY / PARTY** — federation settings (`APP_GATEWAY_URL`, `APP_PARTY_*`); leave empty to run standalone. See [Federation](#federation).
 
-`APP_ENV` in the MINIMUM section selects the environment. Set it to something other than `local`/`dev`/`development`/`test` and the Section 2 variables (plus the REDIS/RabbitMQ credentials) become mandatory at startup.
+`APP_ENV` in the MINIMUM section selects the environment. Set it to something other than `local`/`dev`/`development`/`test` and the Section 2 variables (plus the Redis credentials) become mandatory at startup.
 
 **Ask fellow Engineers for .env credentials**
 
@@ -128,8 +157,10 @@ This will start:
 
 ### 7. Run the Backend Service
 ```bash
-go run cmd/http/main.go
+go run ./cmd/http
 ```
+
+Mise tasks wrap these steps: `mise run setup`, `stack`, `dev`, `logs`, `verify`, `gateway`.
 
 The API Gateway will be available at the configured port (default: check your `.env` file).
 
@@ -143,7 +174,7 @@ Client Request → API Gateway → Authentication → Authorization → Service 
 ### Route Patterns
 - `/auth/*` - Authentication and user management (SuperTokens)
 - `/fhir/*` - FHIR resources (proxied to Blaze server with RBAC filtering)
-- `/pay/*` - Payment processing (Xendit integration)
+- `/federation/*` - Federation gateway integration (see [Federation](#federation))
 - `/hook/*` - Webhook handling (internal and external)
 
 ### Authentication & Authorization
@@ -158,34 +189,23 @@ The system uses SuperTokens for authentication with magic link login. Authorizat
 
 For detailed role permissions, see [`resources/rbac_policy.csv`](resources/rbac_policy.csv).
 
-## Payment Services
+## Federation
 
-The platform supports service-based pricing through the Xendit payment gateway:
+The **Konsulin federation gateway** is a separate, Konsulin-hosted service that connects parties (hospitals, clinics, researchers). It is not the same thing as this backend's own "API gateway" role (auth, RBAC, routing in front of FHIR). This backend can act as a federation party.
 
-### Available Services
-- `analyze`: Patient data analysis (min quantity: 10)
-- `report`: Practitioner reports (min quantity: 1)
-- `performance-report`: Performance analytics (min quantity: 1)
-- `access-dataset`: Research dataset access (min quantity: 1)
+### Standalone vs federation mode
+- **Standalone**: `APP_GATEWAY_URL` is empty. The backend runs on its own and `/federation/*` routes answer `503 GATEWAY_NOT_CONFIGURED`.
+- **Federation**: `APP_GATEWAY_URL` is set. `APP_PARTY_ID`, `APP_PARTY_PRIVATE_KEY` and `APP_PARTY_ENC_PRIVATE_KEY` are then required. A plain `http` gateway URL is accepted only when `APP_ENV` is `local`, `dev`, `development` or `test`.
 
-### Access Rules
-- `analyze` → patient role
-- `report` → practitioner role
-- `performance-report` → clinic_admin role
-- `access-dataset` → researcher role
-- All services → superadmin role
+### Routes
+- `/federation/events`
+- `/federation/deliveries/{listing}`
+- `/federation/referrals`
+- `/federation/research/exports` (and its download route, `/federation/research/exports/downloads/{token}`)
 
-### Request Format
-```json
-{
-  "total_item": 3,
-  "service": "analyze",
-  "body": {
-    "email": "user@email.com",
-    "additional_data": "..."
-  }
-}
-```
+Inbound delivery from the gateway requires a public `https` URL for your backend.
+
+For onboarding, key generation and deployment, see [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md).
 
 ## Docker Deployment
 
@@ -216,7 +236,16 @@ docker run --rm -it konsulin/api-service:0.0.1 bash
 
 ## API Documentation
 
-Please see the `/docs` directory for Postman collections and API documentation, or contact the development team for access.
+The HTTP API contract is the contract-only OpenCollection tree in
+[docs/api](docs/api). Each endpoint has one canonical request file with documented
+inputs, examples and responses. Generate OpenAPI 3 from it with:
+
+```bash
+mise run docs:openapi   # writes tmp/openapi.json
+```
+
+See [docs/api/AGENTS.md](docs/api/AGENTS.md) for the file conventions and
+[test/AGENTS.md](test/AGENTS.md) for how the API is tested.
 
 ## Health Checks
 
@@ -246,6 +275,58 @@ Request processing follows this middleware order:
 7. Session management
 8. Rate limiting
 9. Error handling
+
+### Rate Limiting and `APP_TRUSTED_PROXIES`
+
+Rate limiting runs in memory (per process) via `httprate`. The key depends on the
+request:
+
+- authenticated sessions are keyed per user (`user:<uid>`)
+- everything else is keyed per client IP (`httprate.CanonicalizeIP`, IPv6 masked to /64)
+- the failed superadmin API-key budget is keyed per canonical client IP
+
+Resolving the *real* client IP behind Traefik (Coolify) requires telling the
+backend which peers may set `X-Forwarded-For`. That is `APP_TRUSTED_PROXIES`, a
+comma-separated list of CIDRs or bare IPs (a bare IPv4 becomes `/32`, a bare
+IPv6 becomes `/128`). Invalid entries stop the server at startup. Empty means no
+trusted proxies: the client is the TCP peer (`RemoteAddr`) and all
+`X-Forwarded-For` / `X-Real-IP` headers are ignored.
+
+**Local development** — Traefik is not in front of the dev server:
+
+```bash
+APP_TRUSTED_PROXIES=127.0.0.1/32,::1/128
+```
+
+**Production (Coolify)** — trust the Docker network subnet(s) that Traefik and the
+BFF live on. List them with:
+
+```bash
+docker network inspect coolify --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}'
+```
+
+Put the printed subnet(s) into `APP_TRUSTED_PROXIES`, including the IPv6 subnet if
+the output has one. Cross-check against the `remote_addr` field in request logs
+after deploy: it must be inside one of the trusted subnets, and `client_ip` must be
+the actual visitor. If they disagree, the list is wrong.
+
+Operational rules that keep client IPs meaningful:
+
+- The BFF must call this API over its **internal Coolify service address**, not the
+  public URL. Routing through the public URL sends the request back through
+  Traefik, which **strips the BFF's `X-Forwarded-For`** and the API then sees the
+  BFF as the client.
+- **Do not publish the API port** (`ports:` in the service definition). A published
+  port gives clients a path that bypasses Traefik entirely, so `RemoteAddr` is the
+  only thing the API sees.
+- If the Coolify network is **IPv4-only**, IPv6 visitors appear as the bridge
+  gateway address rather than their own address. Trusting the shared subnet is a
+  deliberate, accepted risk: any container on that subnet can pick its own
+  rate-limit key. The alternative — not trusting the subnet — lumps every visitor
+  behind Traefik into one bucket.
+- Traefik's default configuration (no `forwardedHeaders.insecure` and no
+  `forwardedHeaders.trustedIPs`) discards client-supplied `X-Forwarded-*` headers
+  and appends only the socket IP, which is exactly what this model assumes.
 
 ## Contributing
 

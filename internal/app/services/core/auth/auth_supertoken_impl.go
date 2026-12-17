@@ -5,14 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"konsulin-service/internal/app/contracts"
-	"konsulin-service/internal/pkg/constvars"
-	"konsulin-service/internal/pkg/utils"
 	"log"
 	"net/http"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/utils"
 
 	"github.com/supertokens/supertokens-golang/ingredients/emaildelivery"
 	"github.com/supertokens/supertokens-golang/ingredients/smsdelivery"
@@ -30,6 +31,10 @@ import (
 const (
 	supertokenAccessTokenPayloadRolesKey      = "st-role"
 	supertokenAccessTokenPayloadRolesValueKey = "v"
+	// magicLinkDeliveryTimeout is the fixed timeout for magic-link webhook
+	// delivery (email and SMS); it intentionally does not read
+	// InternalConfig.Webhook.HTTPTimeoutInSeconds.
+	magicLinkDeliveryTimeout = 10 * time.Second
 )
 
 func (uc *authUsecase) InitializeSupertoken() error {
@@ -97,9 +102,51 @@ func handleSupertokensAPIError(err error, _ *http.Request, res http.ResponseWrit
 	})
 }
 
+// gatewayConfigured reports whether the federation gateway is configured
+// (standalone mode when the gateway URL is empty).
+func (uc *authUsecase) gatewayConfigured() bool {
+	if uc.InternalConfig == nil {
+		return false
+	}
+	gw := uc.InternalConfig.Gateway
+	return gw.Enabled && strings.TrimSpace(gw.URL) != ""
+}
+
 // buildPasswordlessConfig builds the full passwordless recipe configuration.
+// Standalone mode (gateway not configured) enables the email contact method
+// only; gateway mode keeps email-or-phone contact.
 func (uc *authUsecase) buildPasswordlessConfig() plessmodels.TypeInput {
-	return plessmodels.TypeInput{
+	validateEmailAddress := func(email interface{}, _ string) *string {
+		emailStr, ok := email.(string)
+		if !ok {
+			msg := "invalid email format"
+			return &msg
+		}
+
+		matched, err := regexp.MatchString(constvars.RegexEmail, emailStr)
+		if err != nil || !matched {
+			msg := "invalid email address"
+			return &msg
+		}
+
+		return nil
+	}
+	validatePhoneNumber := func(phoneNumber interface{}, _ string) *string {
+		phoneStr, ok := phoneNumber.(string)
+		if !ok {
+			msg := "invalid phone format"
+			return &msg
+		}
+		phoneDigits := utils.NormalizePhoneDigits(phoneStr)
+		if err := utils.ValidateInternationalPhoneDigits(phoneDigits); err != nil {
+			msg := err.Error()
+			return &msg
+		}
+
+		return nil
+	}
+
+	cfg := plessmodels.TypeInput{
 		Override: &plessmodels.OverrideStruct{
 			Functions: func(originalImplementation plessmodels.RecipeInterface) plessmodels.RecipeInterface {
 				originalCreateCode := *originalImplementation.CreateCode
@@ -117,39 +164,22 @@ func (uc *authUsecase) buildPasswordlessConfig() plessmodels.TypeInput {
 		EmailDelivery: uc.buildEmailDeliveryConfig(),
 		SmsDelivery:   uc.buildSMSDeliveryConfig(),
 		FlowType:      "MAGIC_LINK",
-		ContactMethodEmailOrPhone: plessmodels.ContactMethodEmailOrPhoneConfig{
-			Enabled: true,
-			ValidateEmailAddress: func(email interface{}, _ string) *string {
-				emailStr, ok := email.(string)
-				if !ok {
-					msg := "invalid email format"
-					return &msg
-				}
-
-				matched, err := regexp.MatchString(constvars.RegexEmail, emailStr)
-				if err != nil || !matched {
-					msg := "invalid email address"
-					return &msg
-				}
-
-				return nil
-			},
-			ValidatePhoneNumber: func(phoneNumber interface{}, _ string) *string {
-				phoneStr, ok := phoneNumber.(string)
-				if !ok {
-					msg := "invalid phone format"
-					return &msg
-				}
-				phoneDigits := utils.NormalizePhoneDigits(phoneStr)
-				if err := utils.ValidateInternationalPhoneDigits(phoneDigits); err != nil {
-					msg := err.Error()
-					return &msg
-				}
-
-				return nil
-			},
-		},
 	}
+
+	if uc.gatewayConfigured() {
+		cfg.ContactMethodEmailOrPhone = plessmodels.ContactMethodEmailOrPhoneConfig{
+			Enabled:              true,
+			ValidateEmailAddress: validateEmailAddress,
+			ValidatePhoneNumber:  validatePhoneNumber,
+		}
+		return cfg
+	}
+
+	cfg.ContactMethodEmail = plessmodels.ContactMethodEmailConfig{
+		Enabled:              true,
+		ValidateEmailAddress: validateEmailAddress,
+	}
+	return cfg
 }
 
 // initializeRoles creates SuperTokens roles if they do not already exist.
@@ -163,7 +193,7 @@ func initializeRoles() {
 		constvars.KonsulinRoleSuperadmin,
 	}
 	for _, name := range roleNames {
-		resp, err := userroles.CreateNewRoleOrAddPermissions(name, []string{}, nil)
+		resp, err := userroles.CreateNewRoleOrAddPermissions(name, []string{}, utils.CoreCallContext())
 		if err != nil {
 			log.Println("Error creating", name, "role", zap.Error(err))
 			continue
@@ -175,13 +205,14 @@ func initializeRoles() {
 }
 
 // lookupUserForCreateCode resolves user details and roles during the create-code flow.
-func (uc *authUsecase) lookupUserForCreateCode(email *string, phoneNumber *string, normalizedPhoneNumber string) (userEmail, userPhoneNumber, userID string, userRoles []string, err error) {
+func (uc *authUsecase) lookupUserForCreateCode(email, phoneNumber *string, normalizedPhoneNumber string) (userEmail, userPhoneNumber, userID string, userRoles []string, err error) {
 	userRecord := &plessmodels.User{}
 
-	if email != nil {
+	switch {
+	case email != nil:
 		userEmail = *email
 
-		userRecord, err = passwordless.GetUserByEmail(uc.InternalConfig.Supertoken.KonsulinTenantID, userEmail)
+		userRecord, err = passwordless.GetUserByEmail(uc.InternalConfig.Supertoken.KonsulinTenantID, userEmail, utils.CoreCallContext())
 		if err != nil {
 			uc.Log.Error("authUsecase.SupertokenCreateCode failed to fetch user by email",
 				zap.String("email", userEmail),
@@ -189,10 +220,10 @@ func (uc *authUsecase) lookupUserForCreateCode(email *string, phoneNumber *strin
 			)
 			return
 		}
-	} else if phoneNumber != nil {
+	case phoneNumber != nil:
 		userPhoneNumber = normalizedPhoneNumber
 
-		userRecord, err = passwordless.GetUserByPhoneNumber(uc.InternalConfig.Supertoken.KonsulinTenantID, userPhoneNumber)
+		userRecord, err = passwordless.GetUserByPhoneNumber(uc.InternalConfig.Supertoken.KonsulinTenantID, userPhoneNumber, utils.CoreCallContext())
 		if err != nil {
 			uc.Log.Error("authUsecase.SupertokenCreateCode failed to fetch user by phone number",
 				zap.String("phone_number", userPhoneNumber),
@@ -200,7 +231,7 @@ func (uc *authUsecase) lookupUserForCreateCode(email *string, phoneNumber *strin
 			)
 			return
 		}
-	} else {
+	default:
 		err = errors.New("either email or phone number is required")
 		return
 	}
@@ -210,7 +241,7 @@ func (uc *authUsecase) lookupUserForCreateCode(email *string, phoneNumber *strin
 
 	if userRecord != nil {
 		userID = userRecord.ID
-		userRolesResp, rErr := userroles.GetRolesForUser(uc.InternalConfig.Supertoken.KonsulinTenantID, userRecord.ID)
+		userRolesResp, rErr := userroles.GetRolesForUser(uc.InternalConfig.Supertoken.KonsulinTenantID, userRecord.ID, utils.CoreCallContext())
 		if rErr != nil {
 			uc.Log.Error("authUsecase.SupertokenCreateCode failed to fetch user roles by user ID",
 				zap.String("user_id", userRecord.ID),
@@ -230,8 +261,8 @@ func (uc *authUsecase) lookupUserForCreateCode(email *string, phoneNumber *strin
 
 // buildPasswordlessCreateCodeOverride returns a CreateCode override that handles
 // phone normalization, user lookup, role fetching, and FHIR resource initialization.
-func (uc *authUsecase) buildPasswordlessCreateCodeOverride(originalCreateCode func(email *string, phoneNumber *string, userInputCode *string, tenantId string, userContext supertokens.UserContext) (plessmodels.CreateCodeResponse, error)) func(email *string, phoneNumber *string, userInputCode *string, tenantId string, userContext supertokens.UserContext) (plessmodels.CreateCodeResponse, error) {
-	return func(email *string, phoneNumber *string, userInputCode *string, tenantId string, userContext supertokens.UserContext) (plessmodels.CreateCodeResponse, error) {
+func (uc *authUsecase) buildPasswordlessCreateCodeOverride(originalCreateCode func(email, phoneNumber, userInputCode *string, tenantId string, userContext supertokens.UserContext) (plessmodels.CreateCodeResponse, error)) func(email, phoneNumber, userInputCode *string, tenantId string, userContext supertokens.UserContext) (plessmodels.CreateCodeResponse, error) {
+	return func(email, phoneNumber, userInputCode *string, tenantId string, userContext supertokens.UserContext) (plessmodels.CreateCodeResponse, error) {
 		var userPhoneNumberPtr *string
 		normalizedPhoneNumber := ""
 		if phoneNumber != nil {
@@ -262,7 +293,7 @@ func (uc *authUsecase) buildPasswordlessCreateCodeOverride(originalCreateCode fu
 
 // resolveRolesForConsumeCode fetches user roles, adding the Patient role if none exist.
 func (uc *authUsecase) resolveRolesForConsumeCode(userID string) ([]string, error) {
-	rolesResp, err := userroles.GetRolesForUser(uc.InternalConfig.Supertoken.KonsulinTenantID, userID)
+	rolesResp, err := userroles.GetRolesForUser(uc.InternalConfig.Supertoken.KonsulinTenantID, userID, utils.CoreCallContext())
 	if err != nil {
 		uc.Log.Error("authUsecase.SupertokenConsumeCode supertokens error get roles for user by tenantID & UserID",
 			zap.Error(err),
@@ -284,7 +315,7 @@ func (uc *authUsecase) resolveRolesForConsumeCode(userID string) ([]string, erro
 			uc.InternalConfig.Supertoken.KonsulinTenantID,
 			userID,
 			constvars.KonsulinRolePatient,
-			nil,
+			utils.CoreCallContext(),
 		)
 		if err != nil {
 			uc.Log.Error("authUsecase.SupertokenConsumeCode error adding role to user",
@@ -302,7 +333,7 @@ func (uc *authUsecase) resolveRolesForConsumeCode(userID string) ([]string, erro
 			return nil, errors.New("unexpected nil response when initializing user roles after consume code")
 		}
 
-		newUserRolesResp, err := userroles.GetRolesForUser(uc.InternalConfig.Supertoken.KonsulinTenantID, userID)
+		newUserRolesResp, err := userroles.GetRolesForUser(uc.InternalConfig.Supertoken.KonsulinTenantID, userID, utils.CoreCallContext())
 		if err != nil {
 			uc.Log.Error("authUsecase.SupertokenConsumeCode error getting roles for user",
 				zap.Error(err),
@@ -325,7 +356,7 @@ func (uc *authUsecase) resolveRolesForConsumeCode(userID string) ([]string, erro
 }
 
 // initializeFHIRForUser initializes FHIR resources (Patient/Practitioner/Person) for a user.
-func (uc *authUsecase) initializeFHIRForUser(userID string, email *string, phoneNumber *string, userRoles []string) error {
+func (uc *authUsecase) initializeFHIRForUser(userID string, email, phoneNumber *string, userRoles []string) error {
 	userEmail := ""
 	userPhoneNumber := ""
 
@@ -382,12 +413,8 @@ func (uc *authUsecase) buildEmailDeliveryConfig() *emaildelivery.TypeInput {
 				}
 
 				// NOTE: SuperTokens' email delivery interface does not provide request context.
-				// Use Background context with timeout (from InternalConfig) for now.
-				timeoutSeconds := uc.InternalConfig.Webhook.HTTPTimeoutInSeconds
-				if timeoutSeconds <= 0 {
-					timeoutSeconds = 10
-				}
-				ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutSeconds)*time.Second)
+				// Use a Background context with a fixed 10s timeout.
+				ctx, cancel := context.WithTimeout(context.Background(), magicLinkDeliveryTimeout)
 				defer cancel()
 
 				err := uc.MagicLinkDelivery.SendMagicLink(ctx, contracts.SendMagicLinkInput{
@@ -395,10 +422,12 @@ func (uc *authUsecase) buildEmailDeliveryConfig() *emaildelivery.TypeInput {
 					Email: input.PasswordlessLogin.Email,
 				})
 				if err != nil {
-					uc.Log.Error("authUsecase.EmailDelivery.SendEmail error calling magiclink webhook",
+					uc.Log.Error("authUsecase.EmailDelivery.SendEmail error calling magiclink webhook, falling back to supertokens original sender",
 						zap.Error(err),
 					)
-					return err
+					// Fall back to SuperTokens' built-in sender so magic-link
+					// delivery still succeeds when the webhook path fails.
+					return originalSendEmail(input, userContext)
 				}
 				return nil
 			}
@@ -415,7 +444,7 @@ func buildAccessTokenPayload(userID, tenantId string, payload map[string]interfa
 		}
 		return
 	}
-	rolesResp, err := userroles.GetRolesForUser(tenantId, userID)
+	rolesResp, err := userroles.GetRolesForUser(tenantId, userID, utils.CoreCallContext())
 	if err == nil && rolesResp.OK != nil {
 		roles := make([]interface{}, len(rolesResp.OK.Roles))
 		for i, role := range rolesResp.OK.Roles {
@@ -476,11 +505,7 @@ func (uc *authUsecase) sendSMSViaWebhook(input smsdelivery.PasswordlessLoginType
 	if err := utils.ValidateInternationalPhoneDigits(phoneDigitsNormalized); err != nil {
 		return err
 	}
-	timeoutSeconds := uc.InternalConfig.Webhook.HTTPTimeoutInSeconds
-	if timeoutSeconds <= 0 {
-		timeoutSeconds = 10
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutSeconds)*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), magicLinkDeliveryTimeout)
 	defer cancel()
 	return uc.MagicLinkDelivery.SendMagicLink(ctx, contracts.SendMagicLinkInput{
 		URL:   *input.UrlWithLinkCode,
@@ -507,8 +532,8 @@ func (uc *authUsecase) buildSMSDeliveryConfig() *smsdelivery.TypeInput {
 	}
 }
 
-func (uc *authUsecase) buildPasswordlessConsumeCodeOverride(originalConsumeCode func(userInput *plessmodels.UserInputCodeWithDeviceID, linkCode *string, preAuthSessionID string, tenantId string, userContext supertokens.UserContext) (plessmodels.ConsumeCodeResponse, error)) func(userInput *plessmodels.UserInputCodeWithDeviceID, linkCode *string, preAuthSessionID string, tenantId string, userContext supertokens.UserContext) (plessmodels.ConsumeCodeResponse, error) {
-	return func(userInput *plessmodels.UserInputCodeWithDeviceID, linkCode *string, preAuthSessionID string, tenantId string, userContext supertokens.UserContext) (plessmodels.ConsumeCodeResponse, error) {
+func (uc *authUsecase) buildPasswordlessConsumeCodeOverride(originalConsumeCode func(userInput *plessmodels.UserInputCodeWithDeviceID, linkCode *string, preAuthSessionID, tenantId string, userContext supertokens.UserContext) (plessmodels.ConsumeCodeResponse, error)) func(userInput *plessmodels.UserInputCodeWithDeviceID, linkCode *string, preAuthSessionID, tenantId string, userContext supertokens.UserContext) (plessmodels.ConsumeCodeResponse, error) {
+	return func(userInput *plessmodels.UserInputCodeWithDeviceID, linkCode *string, preAuthSessionID, tenantId string, userContext supertokens.UserContext) (plessmodels.ConsumeCodeResponse, error) {
 		response, err := originalConsumeCode(userInput, linkCode, preAuthSessionID, tenantId, userContext)
 		if err != nil {
 			uc.Log.Error("authUsecase.SupertokenConsumeCode error while do func originalConsumeCode",
@@ -524,7 +549,7 @@ func (uc *authUsecase) buildPasswordlessConsumeCodeOverride(originalConsumeCode 
 
 		user := response.OK.User
 
-		rolesResp, err := userroles.GetRolesForUser(uc.InternalConfig.Supertoken.KonsulinTenantID, user.ID)
+		rolesResp, err := userroles.GetRolesForUser(uc.InternalConfig.Supertoken.KonsulinTenantID, user.ID, utils.CoreCallContext())
 		if err != nil {
 			uc.Log.Error("authUsecase.SupertokenConsumeCode supertokens error get roles for user by tenantID & UserID",
 				zap.Error(err),

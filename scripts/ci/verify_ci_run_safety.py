@@ -5,9 +5,10 @@
 Each check_* group maps to one task in the implementation plan:
 
   T-1  pr.yml gofumpt step passes base_ref through env (no ${{ in run:)
-  T-2  ci-env "Write CI env files" env-maps all 9 inputs, keeps every
+  T-2  ci-env "Write CI env files" env-maps all 8 inputs, keeps every
        credential in the generated files, and adds umask 077
-  T-3  ci-env readiness probe passes the redis password through env
+  T-3  ci-env readiness probe (lives in the merged "Build images & start
+       infrastructure (parallel)" step) passes the redis password through env
 
 Repo-wide rule: no ${{ may appear inside any run: block under .github/.
 
@@ -137,10 +138,9 @@ def check_task1():
 
 
 ENV_MAP = {
-    "XENDIT_SANDBOX_API_KEY": OPEN + " inputs.xendit-sandbox-api-key }}",
+    "XENDIT_SANDBOX_API_KEY": OPEN + " inputs.ci-xendit-sandbox-api-key }}",
     "CI_POSTGRES_PASSWORD": OPEN + " inputs.ci-postgres-password }}",
     "CI_REDIS_PASSWORD": OPEN + " inputs.ci-redis-password }}",
-    "CI_RABBITMQ_PASSWORD": OPEN + " inputs.ci-rabbitmq-password }}",
     "CI_SUPERTOKEN_API_KEY": OPEN + " inputs.ci-supertoken-api-key }}",
     "CI_SUPERADMIN_API_KEY": OPEN + " inputs.ci-superadmin-api-key }}",
     "CI_XENDIT_CALLBACK_TOKEN": OPEN + " inputs.ci-xendit-callback-token }}",
@@ -150,7 +150,6 @@ ENV_MAP = {
 ENV_CI_KEYS = (
     "POSTGRES_PASSWORD",
     "REDIS_PASSWORD",
-    "RABBITMQ_DEFAULT_PASS",
     "SUPERTOKEN_API_KEY",
     "SUPERADMIN_API_KEY",
     "XENDIT_CALLBACK_TOKEN",
@@ -166,7 +165,7 @@ def check_task2():
     run = step.get("run") or ""
     env = step.get("env") or {}
     missing = [k for k, v in ENV_MAP.items() if env.get(k) != v]
-    check("T-2 all 9 inputs mapped in env", not missing, str(missing))
+    check("T-2 all 8 inputs mapped in env", not missing, str(missing))
     check("T-2 run block has no " + OPEN, OPEN not in run)
     first = run.lstrip().splitlines()[0].strip() if run.strip() else ""
     check("T-2 umask 077 is the first command", first == "umask 077", repr(first))
@@ -181,8 +180,8 @@ def check_task2():
 
 def check_task3():
     rel = CI_ENV_ACTION_REL
-    step = get_step(rel, "Wait for infrastructure readiness")
-    check("T-3 readiness step found", step is not None)
+    step = get_step(rel, "Build images & start infrastructure (parallel)")
+    check("T-3 parallel build+readiness step found", step is not None)
     if step is None:
         return
     run = step.get("run") or ""
@@ -196,7 +195,6 @@ HOSTILE = {
     "XINJECT_XENDIT": 'x"; touch injected-marker; echo "',
     "XINJECT_POSTGRES": "p'w$d",
     "XINJECT_REDIS": "r3$()",
-    "XINJECT_RABBITMQ": "r4`id`",
     "XINJECT_SUPERTOKEN": "S${T}ecret",
     "XINJECT_SUPERADMIN": 'sa"dmin "$(id)"',
     "XINJECT_XENDIT_TOKEN": "tok$};x",  # nosec B105 - test injection payload
@@ -210,7 +208,6 @@ HOSTILE_ENV = {
     "XENDIT_SANDBOX_API_KEY": "XINJECT_XENDIT",
     "CI_POSTGRES_PASSWORD": "XINJECT_POSTGRES",  # nosec B105 - test fixture key name, not a secret
     "CI_REDIS_PASSWORD": "XINJECT_REDIS",  # nosec B105 - test fixture key name, not a secret
-    "CI_RABBITMQ_PASSWORD": "XINJECT_RABBITMQ",  # nosec B105 - test fixture key name, not a secret
     "CI_SUPERTOKEN_API_KEY": "XINJECT_SUPERTOKEN",
     "CI_SUPERADMIN_API_KEY": "XINJECT_SUPERADMIN",
     "CI_XENDIT_CALLBACK_TOKEN": "XINJECT_XENDIT_TOKEN",  # nosec B105 - test fixture key name, not a secret
@@ -222,7 +219,6 @@ EXPECTED_ENV_CI = (
     "XENDIT_SANDBOX_API_KEY=" + HOSTILE["XINJECT_XENDIT"]
     + "\nPOSTGRES_PASSWORD=" + HOSTILE["XINJECT_POSTGRES"]
     + "\nREDIS_PASSWORD=" + HOSTILE["XINJECT_REDIS"]
-    + "\nRABBITMQ_DEFAULT_PASS=" + HOSTILE["XINJECT_RABBITMQ"]
     + "\nSUPERTOKEN_API_KEY=" + HOSTILE["XINJECT_SUPERTOKEN"]
     + "\nSUPERADMIN_API_KEY=" + HOSTILE["XINJECT_SUPERADMIN"]
     + "\nXENDIT_CALLBACK_TOKEN=" + HOSTILE["XINJECT_XENDIT_TOKEN"]
@@ -234,7 +230,7 @@ EXPECTED_DOCS_ENV = (
     + "\nBLAZE_BASE_URL=http://localhost:8080"
     + "\nSUPERADMIN_API_KEY=" + HOSTILE["XINJECT_SUPERADMIN"]
     + "\nORGANIZATION=" + HOSTILE["XINJECT_ORGANIZATION"]
-    + "\nMAILINATOR_BASE_URL=http://localhost:8081/api/v2"
+    + "\nMAILINATOR_BASE_URL=http://localhost:8081/magiclink/api/v2"
     + "\nXENDIT_CALLBACK_TOKEN=" + HOSTILE["XINJECT_XENDIT_TOKEN"]
     + "\n"
 )
@@ -313,9 +309,14 @@ def check_task6():
 
 
 def check_task7():
-    """Task 7: Dockerfile-vendor Go version must be 1.26 to match go.mod."""
+    """Go image versions in Dockerfiles must match the go.mod go directive."""
+    m = re.search(r'^go\s+(\d+\.\d+\.\d+)\s*$', (ROOT / "go.mod").read_text(encoding="utf-8"), re.M)
+    check("T-7 go.mod has an exact go directive", m is not None)
+    ver = m.group(1) if m else ""
     line1 = (ROOT / "Dockerfile-vendor").read_text(encoding="utf-8").splitlines()[0]
-    check("T-7 Dockerfile-vendor uses golang:1.26", "golang:1.26" in line1, line1)
+    stub_line = (ROOT / "scripts/ci/stub/Dockerfile").read_text(encoding="utf-8").splitlines()[4]
+    check("T-7 Dockerfile-vendor uses golang:" + ver, bool(ver) and "golang:" + ver in line1, line1)
+    check("T-7 stub Dockerfile uses golang:" + ver, bool(ver) and "golang:" + ver in stub_line, stub_line)
 
 
 def main():

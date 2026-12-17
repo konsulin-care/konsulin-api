@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"konsulin-service/internal/pkg/constvars"
 	"runtime"
 	"strings"
+
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
 )
 
 type CustomError struct {

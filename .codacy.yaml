@@ -1,0 +1,15 @@
+---
+exclude_paths:
+  - "**.md"
+  - "AGENTS.md"
+  - "**/*.md"
+  - "docs/**"
+  - "debates/**"
+  - ".pi/**"
+  - "**/*{third,third_,third-}{P,p}arty/**"
+engines:
+  opengrep:
+    exclude_paths:
+      - "cmd/openapi/main_test.go"
+      - "cmd/party/verify_online_test.go"
+      - "internal/app/delivery/http/middlewares/enforcer_path_test.go"

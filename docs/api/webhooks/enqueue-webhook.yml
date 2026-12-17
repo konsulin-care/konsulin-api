@@ -2,6 +2,7 @@ info:
   name: Enqueue Webhook
   type: http
   seq: 1
+  tags: [gateway, webhook]
 
 http:
   method: POST
@@ -58,12 +59,36 @@ examples:
       body:
         type: json
         data: '{"success":false,"message":"Content-Type must be application/json","status_code":415}'
+  - name: Gateway not configured
+    request:
+      url: "{{process.env.BASE_URL}}/api/v1/hook/notification-service"
+      method: POST
+      headers:
+        - name: content-type
+          value: application/json
+        - name: Authorization
+          value: Bearer {{authToken}}
+      body:
+        type: json
+        data: '{"action":"send_notification","payload":{"userId":"user-123","template":"welcome"}}'
+    response:
+      status: 503
+      body:
+        type: json
+        data: '{"success":false,"message":"This endpoint requires the federation gateway. Configure APP_GATEWAY_URL and enroll this party to use it.","status_code":503,"dev_message":"GATEWAY_NOT_CONFIGURED"}'
 
 docs: |
-  Enqueues an asynchronous webhook request for the service identified by `{service}`. The request is validated, rate-limited, and added to a RabbitMQ queue for background processing.
+  Enqueues an asynchronous webhook request for the service identified by `{service}`. The request is validated, rate-limited, and added to the federation gateway's queue for background processing.
 
-  ### Path Parameters
-  - `service`: (required) service name. Alphanumeric and hyphens only, max 256 chars.
+  Requires an enrolled federation gateway (`APP_GATEWAY_URL` set and this party
+  enrolled). Without a gateway it answers `503` with `dev_message`
+  `GATEWAY_NOT_CONFIGURED`; an unenrolled party answers `503` with `dev_message`
+  `GATEWAY_NOT_ENROLLED`.
+
+  ### Inputs
+  - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.
+  - `{{service}}`: (required) service name. Alphanumeric and hyphens only, max 256 chars.
+  - `{{authToken}}`: (optional) bearer token forwarded to the upstream service.
 
   ### Headers
   - `Content-Type`: must be `application/json`.
@@ -76,4 +101,5 @@ docs: |
   - **405 Method Not Allowed**: Non-POST request. Body: `{ "success": false, "message": "Only POST is allowed", "status_code": 405 }`.
   - **415 Unsupported Media Type**: Content-Type is not `application/json`. Body: `{ "success": false, "message": "Content-Type must be application/json", "status_code": 415 }`.
   - **429 Too Many Requests**: Rate limit exceeded. Body: `{ "success": false, "message": "Too many requests", "status_code": 429 }`.
+  - **503 Service Unavailable**: The federation gateway is not configured or this party is not enrolled (`dev_message` `GATEWAY_NOT_CONFIGURED` / `GATEWAY_NOT_ENROLLED`). Body: `{ "success": false, "message": "This endpoint requires the federation gateway. Configure APP_GATEWAY_URL and enroll this party to use it.", "status_code": 503, "dev_message": "GATEWAY_NOT_CONFIGURED" }`.
   - **500 Internal Server Error**: Enqueue failure. Body: `{ "success": false, "message": "...", "status_code": 500 }`.

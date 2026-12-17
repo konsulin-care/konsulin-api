@@ -1,0 +1,141 @@
+info:
+  name: Create Organizations
+  type: http
+  seq: 7
+  tags: [PR, research]
+
+http:
+  method: POST
+  url: "{{process.env.APP_BASE_URL}}/api/v1/research/organizations"
+  headers:
+    - name: content-type
+      value: application/json
+    - name: Authorization
+      value: Bearer {{sessionToken}}
+  body:
+    type: json
+    data: |-
+      {
+        "organizations": [
+          {
+            "key": "ror:0116zj450",
+            "rorId": "0116zj450",
+            "name": "University of Indonesia",
+            "aliases": ["UI"],
+            "city": "Depok",
+            "country": "Indonesia",
+            "website": "https://www.ui.ac.id/"
+          },
+          {
+            "key": "manual:example-clinic",
+            "name": "Example Clinic",
+            "city": "Jakarta",
+            "country": "ID",
+            "website": "https://clinic.example.com"
+          }
+        ]
+      }
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+examples:
+  - name: Create ROR and user-added organizations
+    request:
+      url: "{{process.env.BASE_URL}}/api/v1/research/organizations"
+      method: POST
+      headers:
+        - name: content-type
+          value: application/json
+        - name: Authorization
+          value: Bearer {{authToken}}
+      body:
+        type: json
+        data: '{"organizations":[{"key":"ror:0116zj450","rorId":"0116zj450","name":"University of Indonesia","aliases":["UI"],"city":"Depok","country":"Indonesia","website":"https://www.ui.ac.id/"},{"key":"manual:example-clinic","name":"Example Clinic","city":"Jakarta","country":"ID"}]}'
+    response:
+      status: 200
+      body:
+        type: json
+        data: '{"resolved":{"ror:0116zj450":"ror-0116zj450","manual:example-clinic":"DITH27EVB2RGWTBL"}}'
+  - name: Invalid batch or entry
+    request:
+      url: "{{process.env.BASE_URL}}/api/v1/research/organizations"
+      method: POST
+      headers:
+        - name: content-type
+          value: application/json
+        - name: Authorization
+          value: Bearer {{authToken}}
+      body:
+        type: json
+        data: '{"organizations":[{"key":"manual:empty","name":""}]}'
+    response:
+      status: 400
+      body:
+        type: json
+        data: '{"success":false,"message":"organization entry 0 requires a non-empty name","status_code":400}'
+  - name: Non-Researcher caller
+    request:
+      url: "{{process.env.BASE_URL}}/api/v1/research/organizations"
+      method: POST
+      headers:
+        - name: content-type
+          value: application/json
+        - name: Authorization
+          value: Bearer {{authToken}}
+      body:
+        type: json
+        data: '{"organizations":[{"key":"manual:1","name":"Example Clinic"}]}'
+    response:
+      status: 403
+      body:
+        type: json
+        data: '{"success":false,"message":"Forbidden","status_code":403}'
+  - name: Too many requests
+    request:
+      url: "{{process.env.BASE_URL}}/api/v1/research/organizations"
+      method: POST
+      headers:
+        - name: content-type
+          value: application/json
+        - name: Authorization
+          value: Bearer {{authToken}}
+      body:
+        type: json
+        data: '{"organizations":[{"key":"manual:1","name":"Example Clinic"}]}'
+    response:
+      status: 429
+      body:
+        type: json
+        data: '{"success":false,"message":"Too Many Requests","status_code":429}'
+
+docs: |
+  Stores or resolves the organizations a research study wants to reference
+  before the study is saved. The server builds every FHIR Organization body
+  from the allow-listed fields; a client-supplied resource is never forwarded.
+
+  A `rorId` entry is deduplicated by `identifier=https://ror.org|<rorId>` and
+  upserted under the deterministic id `Organization/ror-<rorId>` (Blaze
+  update-as-create), so independent callers converge on the same resource. An
+  entry without a `rorId` is always created with a fresh server-assigned id.
+  The response maps every client `key` to the resolved FHIR id.
+
+  ### Inputs
+  - `{{sessionToken}}`: (required) SuperTokens access token of a Researcher.
+  - `organizations`: (required) at most 20 entries.
+  - `key`: (required, unique) opaque client id echoed back in `resolved`.
+  - `rorId`: optional nine-character lowercase ROR suffix.
+  - `name`: (required) organization name.
+  - `aliases`: optional alternate names.
+  - `city`, `country`, `website`: optional address city/country and work URL.
+
+  ### Responses
+  - **200 OK**: Raw resolved map `{ "resolved": { "<key>": "<organizationId>" } }`.
+  - **400 Bad Request**: More than 20 entries, a duplicate/empty key, an empty name, or a malformed `rorId`. Body: the standard error envelope.
+  - **401 Unauthorized**: Missing session. Body: the standard error envelope.
+  - **403 Forbidden**: Caller is not a Researcher, or the policy denies the request. Body: the standard error envelope.
+  - **429 Too Many Requests**: The per-caller organization-create budget was exceeded.
+  - **503 Service Unavailable**: The researcher directory is not configured. Body: the standard error envelope.

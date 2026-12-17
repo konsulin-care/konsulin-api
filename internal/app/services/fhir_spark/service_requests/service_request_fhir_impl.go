@@ -5,13 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"konsulin-service/internal/app/contracts"
-	"konsulin-service/internal/pkg/constvars"
-	"konsulin-service/internal/pkg/exceptions"
-	"konsulin-service/internal/pkg/fhir_dto"
 	"net/http"
 	"strings"
 	"sync"
+
+	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/exceptions"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_dto"
 
 	"go.uber.org/zap"
 )
@@ -82,7 +83,7 @@ func (c *serviceRequestFhirClient) CreateServiceRequest(ctx context.Context, req
 	return serviceRequest, nil
 }
 
-func (c *serviceRequestFhirClient) GetServiceRequestByIDAndVersion(ctx context.Context, id string, version string) (*fhir_dto.GetServiceRequestOutput, error) {
+func (c *serviceRequestFhirClient) GetServiceRequestByIDAndVersion(ctx context.Context, id, version string) (*fhir_dto.GetServiceRequestOutput, error) {
 	requestID, _ := ctx.Value(constvars.CONTEXT_REQUEST_ID_KEY).(string)
 	c.Log.Info(logPrefix+"GetServiceRequestVersion called",
 		zap.String(constvars.LoggingRequestIDKey, requestID),

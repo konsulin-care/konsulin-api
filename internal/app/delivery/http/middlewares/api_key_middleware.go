@@ -2,21 +2,35 @@ package middlewares
 
 import (
 	"context"
-	"konsulin-service/internal/pkg/constvars"
-	"konsulin-service/internal/pkg/exceptions"
-	"konsulin-service/internal/pkg/utils"
+	"crypto/subtle"
 	"net/http"
+
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/exceptions"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/utils"
 
 	"go.uber.org/zap"
 )
 
 const HeaderAPIKey = "x-api-key"
 
+// validAPIKey reports whether got equals the configured want key. An empty
+// configured key never matches. The raw key bytes are compared in constant
+// time; a length mismatch is rejected up front, which only reveals the
+// configured key's length.
+func validAPIKey(got, want string) bool {
+	if want == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+}
+
 // rejectAPIKey logs a warning with request metadata and writes an error
 // response for a bad API key.
 func (m *Middlewares) rejectAPIKey(r *http.Request, w http.ResponseWriter, message string, err error) {
 	m.Log.Warn(message,
-		zap.String("ip", r.RemoteAddr),
+		zap.String(constvars.LoggingClientIPKey, m.apiKeyLimitKey(r)),
+		zap.String(constvars.LoggingRemoteAddrKey, r.RemoteAddr),
 		zap.String("endpoint", r.URL.Path),
 		zap.String("method", r.Method),
 		zap.String("user_agent", r.UserAgent()))
@@ -35,8 +49,15 @@ func (m *Middlewares) APIKeyAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		if apiKey != m.InternalConfig.App.SuperadminAPIKey {
-			utils.BuildErrorResponse(m.Log, w, exceptions.ErrInvalidAPIKey(nil))
+		key := m.apiKeyLimitKey(r)
+		if m.apiKeyBlocked(key) {
+			writeAPIKeyBlocked(w)
+			return
+		}
+
+		if !validAPIKey(apiKey, m.InternalConfig.App.SuperadminAPIKey) {
+			m.recordAPIKeyFailure(w, r, key)
+			m.rejectAPIKey(r, w, "Invalid API key provided", exceptions.ErrInvalidAPIKey(nil))
 			return
 		}
 
@@ -66,7 +87,14 @@ func (m *Middlewares) RequireSuperadminAPIKey(next http.Handler) http.Handler {
 			return
 		}
 
-		if apiKey != m.InternalConfig.App.SuperadminAPIKey {
+		key := m.apiKeyLimitKey(r)
+		if m.apiKeyBlocked(key) {
+			writeAPIKeyBlocked(w)
+			return
+		}
+
+		if !validAPIKey(apiKey, m.InternalConfig.App.SuperadminAPIKey) {
+			m.recordAPIKeyFailure(w, r, key)
 			m.rejectAPIKey(r, w, "Invalid superadmin API key provided", exceptions.ErrInvalidAPIKey(nil))
 			return
 		}

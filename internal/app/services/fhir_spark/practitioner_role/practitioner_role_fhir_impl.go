@@ -5,16 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"konsulin-service/internal/app/contracts"
-	"konsulin-service/internal/app/services/fhir_spark/base"
-	"konsulin-service/internal/pkg/constvars"
-	"konsulin-service/internal/pkg/dto/requests"
-	"konsulin-service/internal/pkg/exceptions"
-	"konsulin-service/internal/pkg/fhir_dto"
-	"konsulin-service/internal/pkg/fhir_http_client"
 	"net/url"
 	"strings"
 	"sync"
+
+	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
+	"github.com/konsulin-care/konsulin-api/internal/app/services/fhir_spark/base"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/dto/requests"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/exceptions"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_dto"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_http_client"
 
 	"go.uber.org/zap"
 )
@@ -56,7 +57,7 @@ func (c *practitionerRoleFhirClient) DeletePractitionerRoleByID(ctx context.Cont
 }
 
 func (c *practitionerRoleFhirClient) FindPractitionerRoleByOrganizationID(ctx context.Context, organizationID string) ([]fhir_dto.PractitionerRole, error) {
-	return c.searchBySuffix(ctx, fmt.Sprintf("/?organization=Organization/%s", organizationID))
+	return c.searchBySuffix(ctx, fmt.Sprintf("?organization=Organization/%s", organizationID))
 }
 
 func (c *practitionerRoleFhirClient) FindPractitionerRoleByCustomRequest(ctx context.Context, request *requests.FindAllCliniciansByClinicID) ([]fhir_dto.PractitionerRole, error) {

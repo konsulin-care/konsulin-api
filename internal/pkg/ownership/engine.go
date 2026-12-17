@@ -4,9 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"konsulin-service/internal/pkg/constvars"
 	"net/url"
 	"strings"
+
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
 
 	"github.com/tidwall/gjson"
 )
@@ -32,6 +33,9 @@ func OwnedBy(raw []byte, resourceType string, oc *OwnershipContext) (bool, error
 		return false, nil
 	}
 	if rule.Scope == ScopePublic {
+		return true, nil
+	}
+	if rule.Scope == ScopeDirectory {
 		return true, nil
 	}
 	if rule.Scope == ScopeInternal {

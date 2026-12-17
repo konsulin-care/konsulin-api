@@ -2,10 +2,15 @@ name: Weekly Security Scan
 
 # Scheduled, deeper security testing that stays OFF the blocking PR path.
 # Runs against the disposable CI environment on the default branch:
-#   - full Bruno security regression suite (auth, RBAC, ownership violations)
-#   - OWASP ZAP active API scan (DAST)
+#   - OWASP ZAP active API scan (DAST) against the generated OpenAPI document
+#     (report published as a workflow artifact; not uploaded as SARIF)
 #   - coverage-guided Go fuzzing (service-layer parse entry points)
 #   - govulncheck + Trivy freshness scans (dependencies drift on stale code)
+#
+# Code Scanning categories are explicit: the weekly Trivy filesystem scan
+# uploads under `trivy-fs`, the same category the PR static-security scan
+# uses, so Code Scanning can diff PR and base-branch alert sets. Every
+# upload-sarif here must keep that category stable.
 #
 # AI-assisted security review is deliberately not part of this pipeline: it is
 # not a reproducible gate. Semgrep findings arrive via the GitHub App on PRs.
@@ -20,25 +25,21 @@ on:
 permissions:
   contents: read
 
-env:
-  GO_VERSION: "1.26"
-
 jobs:
-  zap-and-regression:
-    name: ZAP active scan and security regression
+  zap-api-scan:
+    name: ZAP active API scan and freshness scans
     runs-on: ubuntu-latest
     permissions:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Start disposable CI environment
         uses: ./.github/actions/ci-env
         with:
           ci-postgres-password: ${{ vars.CI_POSTGRES_PASSWORD }}
           ci-redis-password: ${{ vars.CI_REDIS_PASSWORD }}
-          ci-rabbitmq-password: ${{ vars.CI_RABBITMQ_PASSWORD }}
           ci-supertoken-api-key: ${{ vars.CI_SUPERTOKEN_API_KEY }}
           ci-superadmin-api-key: ${{ vars.CI_SUPERADMIN_API_KEY }}
           ci-xendit-callback-token: ${{ vars.CI_XENDIT_CALLBACK_TOKEN }}
@@ -46,60 +47,64 @@ jobs:
           ci-jwt-hook-key: ${{ vars.CI_JWT_HOOK_KEY }}
           organization: weekly-${{ github.run_id }}-org
 
-      # Run the full journey (auth/RBAC/ownership) without the chained
-      # teardown: --skip-cleanup sets skipCleanup=true, so the run terminates
-      # cleanly after the admin hand-off. Teardown of seeded resources is
-      # handled by bru-cleanup.sh inside bru-run.sh.
-      - name: Run Bruno security regression suite
-        run: bash scripts/bru-run.sh --required --skip-cleanup
+      # docs/api is the contract-only source of truth. Generate the OpenAPI
+      # document from it and point the server at the compose app so ZAP scans
+      # the live gateway rather than the runner-local port mapping.
+      - name: Generate OpenAPI document
+        run: mise run docs:openapi -- -server http://app:3200
 
-      - name: Upload Bruno JSON report
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: bru-regression-report
-          path: docs/api/bru-report.json
-          if-no-files-found: warn
-
-      # Active API scan against the disposable environment. Unauthenticated
-      # against magic-link-protected routes on purpose: ZAP augments (does not
-      # replace) the application-specific authorization tests, which only run
-      # inside Bruno. Reports written to /zap/wrk (mounted at ./zap). The scan
-      # is tolerated on failure: it is informational, and whatever report was
-      # produced is still uploaded.
-      - name: OWASP ZAP full active scan
+      # Active API scan driven by the generated OpenAPI document. rules.conf
+      # promotes injection, traversal, inclusion, XXE, CRLF and redirect rules
+      # to FAIL; hooks.py injects the superadmin X-API-Key so protected routes
+      # are exercised. zap-api-scan exit codes: 0 = clean, 1 = at least one
+      # FAIL rule triggered, 2 = warnings only. A FAIL fails the job; warnings
+      # are tolerated because they stay advisory.
+      - name: OWASP ZAP active API scan
+        env:
+          ZAP_API_KEY: ${{ vars.CI_SUPERADMIN_API_KEY }}
         run: |
           mkdir -p zap
+          # ZAP image runs as uid 1000; match the runner's group and grant
+          # group write only — never make the report dir world-writable.
+          chmod 775 zap
+          set +e
           docker run --rm \
             --network konsulin-ci-net \
-            -v "$PWD/zap:/zap/wrk" \
-            ghcr.io/zaproxy/zaproxy:v2.17.0 \
-            zap-full-scan.py -t http://app:3200 \
-            -J /zap/wrk/zap-report.json \
-            -r /zap/wrk/zap-report.html || true
+            --user "1000:$(id -g)" \
+            -e ZAP_API_KEY \
+            -v "$PWD:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:2.17.1 \
+            zap-api-scan.py \
+            -t /zap/wrk/tmp/openapi.json \
+            -f openapi \
+            -O http://app:3200 \
+            -c /zap/wrk/scripts/ci/zap/rules.conf \
+            --hook=/zap/wrk/scripts/ci/zap/hooks.py \
+            -J /zap/wrk/zap/zap-report.json \
+            -r /zap/wrk/zap/zap-report.html
+          status=$?
+          set -e
+          case "$status" in
+            0)
+              echo "ZAP API scan completed with no findings"
+              ;;
+            2)
+              echo "::warning::ZAP API scan reported warnings only (exit 2); not failing the job"
+              ;;
+            *)
+              echo "::error::ZAP API scan failed (exit $status): a FAIL-level rule was triggered"
+              exit "$status"
+              ;;
+          esac
           echo "--- zap artifacts ---"
           find zap -type f
 
-      - name: Convert ZAP report to SARIF
-        if: hashFiles('zap/zap-report.json') != ''
-        run: python3 scripts/ci/zap2sarif.py zap/zap-report.json zap/zap-report.sarif
-
       - name: Upload ZAP scan artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: zap-scan
+          name: zap-api-scan
           path: zap/*
-
-      - name: Upload ZAP SARIF to Code Scanning
-        uses: github/codeql-action/upload-sarif@v4
-        if: hashFiles('zap/*.sarif') != ''
-        with:
-          sarif_file: zap
-
-      - uses: actions/setup-go@v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
 
       - name: govulncheck (fresh scan)
         run: go tool govulncheck ./...
@@ -114,24 +119,30 @@ jobs:
         with:
           scan-type: fs
           scan-ref: .
+          # renovate: datasource=github-releases depName=aquasecurity/trivy
           version: v0.74.0
           severity: HIGH,CRITICAL
-          scanners: vuln,secret,config
+          scanners: vuln,secret,misconfig
           format: sarif
           output: trivy/trivy-weekly.sarif
 
+      # Explicit category shared with the PR static-security scan: the weekly
+      # job never runs on PRs, and the default workflow+job category would be
+      # unknown to PR analysis, which makes Code Scanning report "configuration
+      # not found" instead of diffing alerts.
       - name: Upload Trivy SARIF
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         if: hashFiles('trivy/trivy-weekly.sarif') != ''
         with:
           sarif_file: trivy/trivy-weekly.sarif
+          category: trivy-fs
 
       - name: Capture environment logs
         if: always()
         run: docker compose --env-file .env.ci -f docker-compose.ci.yml logs --tail=300 app supertokens ci-stub > weekly-logs.txt 2>&1 || true
 
       - name: Upload environment logs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: weekly-env-logs
@@ -146,11 +157,13 @@ jobs:
     name: Extended Go fuzzing (crashers fail weekly)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-go@v7
+      # Go comes from go.mod via mise (idiomatic version file); no hard-coded
+      # version in this workflow.
+      - uses: ./.github/actions/setup-tools
         with:
-          go-version: ${{ env.GO_VERSION }}
+          tools: go
 
       # Coverage-guided fuzzing of the parse entry points (service-layer FHIR
       # bundle/invoice responses, Xendit callbacks, webhook bodies, and the

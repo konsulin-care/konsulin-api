@@ -2,8 +2,9 @@ package fhir_dto
 
 import (
 	"errors"
-	"konsulin-service/internal/pkg/constvars"
 	"strings"
+
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
 )
 
 // HealthcareService represents a minimal FHIR R4 HealthcareService resource.

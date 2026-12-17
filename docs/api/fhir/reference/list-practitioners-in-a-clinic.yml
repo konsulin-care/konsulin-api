@@ -30,12 +30,6 @@ http:
       value: PractitionerRole:location
       type: query
 
-runtime:
-  scripts:
-    - type: after-response
-      code: |
-        bru.runner.setNextRequest("View Healthcare Service Provided by a Practitioner in a Clinic");
-
 settings:
   encodeUrl: true
   timeout: 0
@@ -43,9 +37,10 @@ settings:
   maxRedirects: 5
 
 docs: |
-  Lists PractitionerRoles working at the seeded Location (`{{locationId}}` from
-  the seed phase, active, with practitioner/service/organization/location
-  includes). Because the seeded PractitionerRole references that Location, this
-  deterministically returns the seeded role. Does not overwrite
-  `practitionerRoleId`. Chains to "View Healthcare Service Provided by a
-  Practitioner in a Clinic".
+  Search example for the FHIR proxy: lists active PractitionerRoles working at
+  a Location, with practitioner/service/organization/location includes.
+
+  ### Inputs
+  - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.
+  - `{{sessionToken}}`: (required) SuperTokens session token sent as `Authorization: Bearer`.
+  - `{{locationId}}`: (required) id of the Location to list PractitionerRoles for.

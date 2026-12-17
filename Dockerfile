@@ -60,9 +60,9 @@ RUN go mod tidy && go mod vendor
 
 # builds
 RUN go build -o api-service \
-    -ldflags "-X konsulin-service/internal/pkg/buildinfo.Version=$VERSION \
-        -X konsulin-service/internal/pkg/buildinfo.Tag=$TAG \
-        -X konsulin-service/internal/pkg/buildinfo.CommitHash=$GIT_COMMIT" \
+    -ldflags "-X github.com/konsulin-care/konsulin-api/internal/pkg/buildinfo.Version=$VERSION \
+        -X github.com/konsulin-care/konsulin-api/internal/pkg/buildinfo.Tag=$TAG \
+        -X github.com/konsulin-care/konsulin-api/internal/pkg/buildinfo.CommitHash=$GIT_COMMIT" \
     /go/src/github.com/konsulin-id/be-konsulin/cmd/http
 #    /go/src/github.com/konsulin-id/be-konsulin/cmd/example
 
@@ -74,6 +74,11 @@ FROM base AS release
 COPY --from=gobuild /go/src/github.com/konsulin-id/be-konsulin/ .
 # COPY --from=gobuild /go/src/github.com/konsulin-id/be-konsulin/api-service .
 # COPY --from=gobuild /go/src/github.com/konsulin-id/be-konsulin/RELEASE ./RELEASE
+
+# /app/data must be mounted as a persistent volume owned by uid 1000.
+# No VOLUME instruction: it would create a fresh anonymous volume per deploy.
+ENV APP_DATA_DIR=/app/data
+RUN mkdir -p /app/data && chown app:app /app/data
 
 USER app
 

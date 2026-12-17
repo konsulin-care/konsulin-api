@@ -3,6 +3,7 @@ package middlewares
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,12 +11,13 @@ import (
 	"net/url"
 	"strings"
 
-	"konsulin-service/internal/app/contracts"
-	"konsulin-service/internal/pkg/constvars"
-	"konsulin-service/internal/pkg/exceptions"
-	"konsulin-service/internal/pkg/fhir_dto"
-	"konsulin-service/internal/pkg/ownership"
-	"konsulin-service/internal/pkg/utils"
+	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
+	"github.com/konsulin-care/konsulin-api/internal/app/services/fhir_spark/resources"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/exceptions"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_dto"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/ownership"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/utils"
 
 	"github.com/casbin/casbin/v2"
 	"github.com/tidwall/gjson"
@@ -40,10 +42,24 @@ func (m *Middlewares) handleAuthBundle(ctxIface context.Context, r *http.Request
 	if !isBundle(r) {
 		return false, nil
 	}
+	// Fail closed on a nil enforcer before dispatching RBAC work:
+	// SyncedEnforcer.Enforce dereferences its embedded RWMutex on entry, which
+	// would panic instead of denying.
+	if m.Enforcer == nil {
+		return true, fmt.Errorf("forbidden")
+	}
 	body, _ := io.ReadAll(r.Body)
 	_ = r.Body.Close()
 
 	fhirID, _ := ctxIface.Value(keyFHIRID).(string)
+	// Fail closed on a nil enforcer before dispatching RBAC work:
+	// SyncedEnforcer.Enforce dereferences its embedded RWMutex on entry, which
+	// would panic instead of denying. Function-level so the secondary retry is
+	// short-circuited too.
+	if m.Enforcer == nil {
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		return true, fmt.Errorf("forbidden")
+	}
 	err := scanBundle(ctxIface, m.Enforcer, body, roles, fhirID, nil, m.rbacClients())
 	if err != nil {
 		// Lazy dual-identity retry: only sessions holding both Patient and
@@ -92,6 +108,14 @@ func (m *Middlewares) handleAuthSingleResource(ctxIface context.Context, r *http
 		url:            fullURL,
 		resource:       resourceBody,
 	}
+	// Fail closed on a nil enforcer before dispatching RBAC work:
+	// SyncedEnforcer.Enforce dereferences its embedded RWMutex on entry, which
+	// would panic instead of denying. Function-level so the secondary retry is
+	// short-circuited too. Referral Communication PUTs are fully validated above
+	// and short-circuit inside checkSingle before any enforcer call.
+	if m.Enforcer == nil && !isReferralCommunicationPut(r.Method, utils.ExtractResourceTypeFromPath(normalizePath(fullURL)), normalizePath(fullURL)) {
+		return fmt.Errorf("forbidden")
+	}
 	err := checkSingle(ctxIface, m.Enforcer, req, roles, m.rbacClients())
 	if err != nil {
 		// Lazy dual-identity retry, mirroring handleAuthBundle: the referral
@@ -129,7 +153,7 @@ func (m *Middlewares) Auth(next http.Handler) http.Handler {
 		}
 
 		if isBundle, err := m.handleAuthBundle(ctxIface, r, roles); err != nil {
-			utils.BuildErrorResponse(m.Log, w, exceptions.ErrAuthInvalidRole(err))
+			utils.BuildErrorResponse(m.Log, w, authErrorResponse(err))
 			return
 		} else if isBundle {
 			next.ServeHTTP(w, r)
@@ -137,14 +161,7 @@ func (m *Middlewares) Auth(next http.Handler) http.Handler {
 		}
 
 		if err := m.handleAuthSingleResource(ctxIface, r, roles); err != nil {
-			// Referral validation rejections are client-forbidden (403); all other
-			// authorization failures keep the default unauthorized (401) mapping.
-			var rfErr *referralForbiddenError
-			if errors.As(err, &rfErr) {
-				utils.BuildErrorResponse(m.Log, w, exceptions.BuildNewCustomError(err, constvars.StatusForbidden, constvars.ErrClientNotAuthorized, "forbidden"))
-				return
-			}
-			utils.BuildErrorResponse(m.Log, w, exceptions.ErrAuthInvalidRole(err))
+			utils.BuildErrorResponse(m.Log, w, authErrorResponse(err))
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -415,6 +432,15 @@ type rbacClients struct {
 	practitionerRole      contracts.PractitionerRoleFhirClient
 	schedule              contracts.ScheduleFhirClient
 	questionnaireResponse contracts.QuestionnaireResponseFhirClient
+	// researchStudy reads raw ResearchStudy resources for the write rules. It
+	// is nil when the middleware has no FHIR configuration; callers fail closed.
+	researchStudy researchStudyFinder
+}
+
+// researchStudyFinder reads raw FHIR resources by search. It mirrors the
+// generic resource client's search signature so tests can substitute a fake.
+type researchStudyFinder interface {
+	Search(ctx context.Context, resourceType string, params url.Values) ([]json.RawMessage, error)
 }
 
 // rbacRequest bundles the request data needed for RBAC and ownership checks.
@@ -443,16 +469,20 @@ func (r rbacRequest) fhirIDForRole(role string) string {
 
 // rbacClients returns the middleware's FHIR clients bundled for RBAC checks.
 func (m *Middlewares) rbacClients() rbacClients {
-	return rbacClients{
+	clients := rbacClients{
 		patient:               m.PatientFhirClient,
 		practitioner:          m.PractitionerFhirClient,
 		practitionerRole:      m.PractitionerRoleFhirClient,
 		schedule:              m.ScheduleFhirClient,
 		questionnaireResponse: m.QuestionnaireResponseFhirClient,
 	}
+	if m.InternalConfig != nil {
+		clients.researchStudy = resources.New(m.InternalConfig.FHIR.BaseUrl, m.Log)
+	}
+	return clients
 }
 
-func scanBundle(ctx context.Context, e *casbin.Enforcer, raw []byte, roles []string, uid string, fhirIDsByRole map[string]string, clients rbacClients) error {
+func scanBundle(ctx context.Context, e *casbin.SyncedEnforcer, raw []byte, roles []string, uid string, fhirIDsByRole map[string]string, clients rbacClients) error {
 	if gjson.GetBytes(raw, "resourceType").String() != constvars.ResourceBundle {
 		return fmt.Errorf("invalid bundle")
 	}
@@ -476,7 +506,7 @@ func scanBundle(ctx context.Context, e *casbin.Enforcer, raw []byte, roles []str
 	return nil
 }
 
-func checkSingle(ctx context.Context, e *casbin.Enforcer, req rbacRequest, roles []string, clients rbacClients) error {
+func checkSingle(ctx context.Context, e *casbin.SyncedEnforcer, req rbacRequest, roles []string, clients rbacClients) error {
 	resourceType := utils.ExtractResourceTypeFromPath(req.normalizedPath)
 
 	// C3: entry-level QuestionnaireResponse / Communication GET reads must carry
@@ -502,14 +532,22 @@ func checkSingle(ctx context.Context, e *casbin.Enforcer, req rbacRequest, roles
 		return nil
 	}
 
+	// ResearchStudy writes are ownership-gated beyond the policy: only the
+	// principal investigator may create or edit a study, and the collaborator
+	// tag index must match the collaborator extensions.
+	if err := checkResearchStudyWrite(ctx, e, req, roles, clients); err != nil {
+		return err
+	}
+
 	return enforceRBAC(ctx, e, req, roles, clients)
 }
 
 // isPublicRule reports whether the ownership spec classifies the resource type
-// as public (readable by any caller without ownership proof).
+// as public-read (a public catalog resource or a field-reduced directory), so a
+// GET bypasses the per-resource RBAC row the same way public reads do.
 func isPublicRule(resourceType string) bool {
 	rule, ok := ownership.Rule(resourceType)
-	return ok && rule.Scope == ownership.ScopePublic
+	return ok && (rule.Scope == ownership.ScopePublic || rule.Scope == ownership.ScopeDirectory)
 }
 
 // checkScopedEntryRead enforces that entry-level QuestionnaireResponse /
@@ -554,7 +592,7 @@ func isReferralCommunicationPut(method, resourceType, normalizedPath string) boo
 // ownership check on the target resource. Researcher and Clinic Admin resolve
 // as Practitioner identities; code-conditioned ownership rules gate their
 // reads/writes. Returns an error when no role authorizes the request.
-func enforceRBAC(ctx context.Context, e *casbin.Enforcer, req rbacRequest, roles []string, clients rbacClients) error {
+func enforceRBAC(ctx context.Context, e *casbin.SyncedEnforcer, req rbacRequest, roles []string, clients rbacClients) error {
 	for _, role := range roles {
 		if allowed(e, role, req.method, req.normalizedPath) {
 			if isFHIRIdentityRole(role) {
@@ -567,7 +605,7 @@ func enforceRBAC(ctx context.Context, e *casbin.Enforcer, req rbacRequest, roles
 			return nil
 		}
 	}
-	return fmt.Errorf("forbidden")
+	return &rbacDeniedError{err: errors.New("forbidden")}
 }
 
 // isFHIRIdentityRole reports whether the role carries a FHIR identity that the
@@ -581,7 +619,7 @@ func isFHIRIdentityRole(role string) bool {
 	return false
 }
 
-func allowed(e *casbin.Enforcer, role, method, path string) bool {
+func allowed(e *casbin.SyncedEnforcer, role, method, path string) bool {
 	ok, err := e.Enforce(role, method, path)
 	if err != nil {
 		return false

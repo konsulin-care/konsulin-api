@@ -11,16 +11,6 @@ http:
       value: Bearer {{sessionToken}}
   url: "{{process.env.APP_BASE_URL}}/fhir/Location"
 
-runtime:
-  scripts:
-    - type: after-response
-      code: |
-        bru.runner.setNextRequest("List Practitioners in a Clinic");
-  assertions:
-    - expression: res.status
-      operator: eq
-      value: "200"
-
 settings:
   encodeUrl: true
   timeout: 0
@@ -28,6 +18,8 @@ settings:
   maxRedirects: 5
 
 docs: |
-  Lists all clinic Locations (public read). Chains to "List Practitioners in a
-  Clinic", which demos the seeded PractitionerRole at the seeded location.
-  `locationId` comes from the seed phase and is never overwritten here.
+  Search example for the FHIR proxy: lists all clinic Locations (public read).
+
+  ### Inputs
+  - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.
+  - `{{sessionToken}}`: (required) SuperTokens session token sent as `Authorization: Bearer`.

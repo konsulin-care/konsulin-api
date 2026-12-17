@@ -2,8 +2,9 @@ package utils
 
 import (
 	"context"
-	"konsulin-service/internal/pkg/constvars"
 	"time"
+
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
 
 	"go.uber.org/zap"
 )
@@ -32,7 +33,7 @@ func (e LoggableError) LogFields() []zap.Field {
 	return fields
 }
 
-func LogOperation(logger *zap.Logger, operation string, requestID string, fn func() error) error {
+func LogOperation(logger *zap.Logger, operation, requestID string, fn func() error) error {
 	start := time.Now()
 
 	logger.Debug("Operation started",
@@ -65,7 +66,7 @@ func LogOperation(logger *zap.Logger, operation string, requestID string, fn fun
 	return nil
 }
 
-func LogBusinessEvent(logger *zap.Logger, event string, requestID string, fields ...zap.Field) {
+func LogBusinessEvent(logger *zap.Logger, event, requestID string, fields ...zap.Field) {
 	allFields := []zap.Field{
 		zap.String(constvars.LoggingRequestIDKey, requestID),
 		zap.String("business_event", event),
@@ -76,7 +77,7 @@ func LogBusinessEvent(logger *zap.Logger, event string, requestID string, fields
 	logger.Info("Business event occurred", allFields...)
 }
 
-func LogSecurityEvent(logger *zap.Logger, event string, requestID string, severity string, fields ...zap.Field) {
+func LogSecurityEvent(logger *zap.Logger, event, requestID, severity string, fields ...zap.Field) {
 	allFields := []zap.Field{
 		zap.String(constvars.LoggingRequestIDKey, requestID),
 		zap.String("security_event", event),

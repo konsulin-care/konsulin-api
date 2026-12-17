@@ -5,7 +5,6 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"konsulin-service/internal/pkg/constvars"
-	"konsulin-service/internal/pkg/exceptions"
-	"konsulin-service/internal/pkg/ownership"
-	"konsulin-service/internal/pkg/utils"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/exceptions"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/ownership"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/utils"
 
 	"github.com/casbin/casbin/v2"
 	"go.uber.org/zap"
@@ -149,7 +148,7 @@ func sanitizeProxyPath(path string) (string, error) {
 	return path, nil
 }
 
-func doFHIRProxyRequest(r *http.Request, target string, client *http.Client) (resp *http.Response, respBody []byte, bodyBytes []byte, err error) {
+func doFHIRProxyRequest(r *http.Request, target string, client *http.Client) (resp *http.Response, respBody, bodyBytes []byte, err error) {
 	path, err := sanitizeProxyPath(strings.TrimPrefix(r.URL.Path, "/fhir/"))
 	if err != nil {
 		return nil, nil, nil, exceptions.ErrCreateHTTPRequest(err)
@@ -209,6 +208,66 @@ func doFHIRProxyRequest(r *http.Request, target string, client *http.Client) (re
 	return resp, respBody, bodyBytes, nil
 }
 
+// applyRBACResponseFilter applies the superadmin RBAC bundle filter to body.
+// It preserves the original mutating semantics: whenever the caller holds the
+// superadmin role the response is marked mutated.
+func (m *Middlewares) applyRBACResponseFilter(body []byte, roles []string) ([]byte, bool, error) {
+	if determineFilteringRole(roles) != constvars.KonsulinRoleSuperadmin {
+		return body, false, nil
+	}
+	b, _, err := m.filterResponseResourceAgainstRBAC(body, roles)
+	if err != nil {
+		m.Log.Warn("RBAC response filtering failed; failing closed", zap.Error(err))
+		return nil, false, exceptions.ErrServerProcess(err)
+	}
+	return b, true, nil
+}
+
+// applyOwnershipAndProjection runs the GET-path ownership filter and public
+// field projection in the original order. mutated carries the state from prior
+// filter stages and is updated exactly as before.
+func (m *Middlewares) applyOwnershipAndProjection(
+	ctx context.Context,
+	body []byte,
+	roles []string,
+	fhirRole, fhirID string,
+	mutated bool,
+) ([]byte, bool, error) {
+	oc := m.buildOwnershipContext(ctx, roles, fhirRole, fhirID)
+	if fhirID != "" {
+		filtered, ownershipMutated, err := m.applyOwnershipFilter(body, oc)
+		if err != nil {
+			return nil, false, err
+		}
+		body = filtered
+		mutated = ownershipMutated
+	}
+	if projected, projectedChanged := applyPublicFieldProjection(body, oc); projectedChanged {
+		body = projected
+		mutated = true
+	}
+	return body, mutated, nil
+}
+
+// applyCommunicationFieldStrip redacts Communication fields for GET responses
+// when the ownership redaction rule requires it.
+func applyCommunicationFieldStrip(
+	body []byte,
+	roles []string,
+	fhirID string,
+	u *url.URL,
+	mutated bool,
+) ([]byte, bool) {
+	if !shouldStripCommunicationFields(roles, fhirID, u) {
+		return body, mutated
+	}
+	stripped, strippedChanged := stripCommunicationFields(body)
+	if strippedChanged {
+		return stripped, true
+	}
+	return body, mutated
+}
+
 // filterFHIRResponse applies RBAC and ownership filtering to the FHIR response body.
 func (m *Middlewares) filterFHIRResponse(ctx context.Context, resp *http.Response, respBody []byte) ([]byte, bodyEncoding, bool, error) {
 	roles, _ := ctx.Value(keyRoles).([]string)
@@ -221,35 +280,24 @@ func (m *Middlewares) filterFHIRResponse(ctx context.Context, resp *http.Respons
 		return nil, "", false, exceptions.ErrServerProcess(derr)
 	}
 
-	bodyAfterFilters := decoded
-	mutated := false
+	bodyAfterFilters, mutated, err := m.applyRBACResponseFilter(decoded, roles)
+	if err != nil {
+		return nil, "", false, err
+	}
 
-	filteringRole := determineFilteringRole(roles)
-	if filteringRole == constvars.KonsulinRoleSuperadmin {
-		b, _, err := m.filterResponseResourceAgainstRBAC(bodyAfterFilters, roles)
+	if resp.Request.Method == http.MethodGet {
+		bodyAfterFilters, mutated, err = m.applyOwnershipAndProjection(
+			ctx, bodyAfterFilters, roles, fhirRole, fhirID, mutated)
 		if err != nil {
-			m.Log.Warn("RBAC response filtering failed; failing closed", zap.Error(err))
-			return nil, "", false, exceptions.ErrServerProcess(err)
+			return nil, "", false, err
 		}
-		bodyAfterFilters = b
-		mutated = true
-	}
 
-	if rMethod := resp.Request.Method; rMethod == http.MethodGet && fhirID != "" {
-		var ownershipErr error
-		bodyAfterFilters, mutated, ownershipErr = m.applyOwnershipFilter(ctx, bodyAfterFilters, roles, fhirRole, fhirID)
-		if ownershipErr != nil {
-			return nil, "", false, ownershipErr
-		}
-	}
-
-	// Researcher and Superadmin reads of Communication resources are reduced
-	// to the rule's RedactKeep fields (sender/recipient/sent/received +
-	// envelope). Patient reads scoped to their own sender/recipient keep full
-	// fields. The decision is driven by the ownership engine (rule.RedactKeep).
-	if rMethod := resp.Request.Method; rMethod == http.MethodGet &&
-		shouldStripCommunicationFields(roles, fhirID, resp.Request.URL) {
-		bodyAfterFilters, mutated = stripCommunicationFields(bodyAfterFilters)
+		// Researcher and Superadmin reads of Communication resources are reduced
+		// to the rule's RedactKeep fields (sender/recipient/sent/received +
+		// envelope). Patient reads scoped to their own sender/recipient keep full
+		// fields. The decision is driven by the ownership engine (rule.RedactKeep).
+		bodyAfterFilters, mutated = applyCommunicationFieldStrip(
+			bodyAfterFilters, roles, fhirID, resp.Request.URL, mutated)
 	}
 
 	return bodyAfterFilters, enc, mutated, nil
@@ -349,10 +397,11 @@ func stripSingleCommunication(raw json.RawMessage) ([]byte, bool) {
 	return res, true
 }
 
-// applyOwnershipFilter handles bundle and single-resource ownership filtering.
-func (m *Middlewares) applyOwnershipFilter(ctx context.Context, body []byte, roles []string, fhirRole, fhirID string) ([]byte, bool, error) {
+// applyOwnershipFilter handles bundle and single-resource ownership filtering
+// using the ownership context already built for the request.
+func (m *Middlewares) applyOwnershipFilter(body []byte, oc *ownership.OwnershipContext) ([]byte, bool, error) {
 	if bundle, isBundle, _ := decodeBundle(body); isBundle {
-		removed := m.applyOwnershipFilterToBundle(ctx, bundle, roles, fhirRole, fhirID)
+		removed := m.applyOwnershipFilterToBundle(bundle, oc)
 		if removed > 0 {
 			if bundle.Total != nil {
 				v := len(bundle.Entry)
@@ -364,7 +413,7 @@ func (m *Middlewares) applyOwnershipFilter(ctx context.Context, body []byte, rol
 		return body, false, nil
 	}
 
-	filteredBody, allowed, ferr := m.filterSingleResourceByOwnership(ctx, body, roles, fhirRole, fhirID)
+	filteredBody, allowed, ferr := m.filterSingleResourceByOwnership(body, oc)
 	if ferr != nil {
 		return nil, false, exceptions.ErrServerProcess(ferr)
 	}
@@ -426,6 +475,7 @@ func (m *Middlewares) writeBridgeResponse(w http.ResponseWriter, resp *http.Resp
 	}
 	w.Header().Set("Content-Length", strconv.Itoa(len(finalBody)))
 	w.WriteHeader(resp.StatusCode)
+	// nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- finalBody is FHIR JSON fetched from Blaze and must not be HTML-escaped.
 	if _, err := w.Write(finalBody); err != nil {
 		m.Log.Warn("failed writing response body", zap.Error(err))
 	}
@@ -563,7 +613,7 @@ func (m *Middlewares) filterResponseResourceAgainstRBAC(body []byte, roles []str
 }
 
 // filterBundleEntriesByRBAC filters Bundle entries by RBAC permission for each resourceType.
-func filterBundleEntriesByRBAC(entries []BundleEntry, roles []string, enf *casbin.Enforcer) ([]BundleEntry, int) {
+func filterBundleEntriesByRBAC(entries []BundleEntry, roles []string, enf *casbin.SyncedEnforcer) ([]BundleEntry, int) {
 	removed := 0
 	filtered := make([]BundleEntry, 0, len(entries))
 	for _, e := range entries {
@@ -582,7 +632,7 @@ func filterBundleEntriesByRBAC(entries []BundleEntry, roles []string, enf *casbi
 }
 
 // rbacAllowedAnyRole checks if any role can access a given FHIR resource type.
-func rbacAllowedAnyRole(enf *casbin.Enforcer, roles []string, resourceType string) bool {
+func rbacAllowedAnyRole(enf *casbin.SyncedEnforcer, roles []string, resourceType string) bool {
 	for _, role := range roles {
 		if allowed(enf, role, http.MethodGet, "/fhir/"+resourceType) {
 			return true
@@ -784,8 +834,7 @@ func (m *Middlewares) resolvePractitionerPatientIDs(ctx context.Context, oc *own
 // (invoice) live in the engine's checker registry.
 func (m *Middlewares) resourceOwnedByContext(
 	raw json.RawMessage,
-	resourceType string,
-	_ string,
+	resourceType, _ string,
 	oc *ownership.OwnershipContext,
 ) bool {
 	owned, err := ownership.OwnedBy(raw, resourceType, oc)
@@ -808,18 +857,15 @@ type bundleEntryInfo struct {
 }
 
 func (m *Middlewares) applyOwnershipFilterToBundle(
-	ctx context.Context,
 	bundle *Bundle,
-	roles []string,
-	fhirRole, fhirID string,
+	oc *ownership.OwnershipContext,
 ) int {
-	oc := m.buildOwnershipContext(ctx, roles, fhirRole, fhirID)
-	infos, allowedRefs := m.evaluateBundleOwnership(ctx, bundle, oc)
+	infos, allowedRefs := m.evaluateBundleOwnership(bundle, oc)
 	return filterBundleEntries(bundle, infos, allowedRefs, oc, m.Log)
 }
 
 // evaluateBundleOwnership determines direct ownership for each bundle entry and collects allowed refs.
-func (m *Middlewares) evaluateBundleOwnership(_ context.Context, bundle *Bundle, oc *ownership.OwnershipContext) ([]bundleEntryInfo, map[string]struct{}) {
+func (m *Middlewares) evaluateBundleOwnership(bundle *Bundle, oc *ownership.OwnershipContext) ([]bundleEntryInfo, map[string]struct{}) {
 	infos := make([]bundleEntryInfo, len(bundle.Entry))
 	allowedRefs := make(map[string]struct{})
 
@@ -886,18 +932,9 @@ func filterBundleEntries(bundle *Bundle, infos []bundleEntryInfo, allowedRefs ma
 //   - allowed: whether the caller is allowed to see this resource
 //   - err: real errors; (nil, false, nil) means "not owned"
 func (m *Middlewares) filterSingleResourceByOwnership(
-	ctx context.Context,
 	body []byte,
-	roles []string,
-	fhirRole, fhirID string,
+	oc *ownership.OwnershipContext,
 ) ([]byte, bool, error) {
-	// Only filter when we have a resolved FHIR identity.
-	if fhirRole == "" {
-		return body, true, nil
-	}
-
-	oc := m.buildOwnershipContext(ctx, roles, fhirRole, fhirID)
-
 	var env struct {
 		ResourceType string `json:"resourceType"`
 		ID           string `json:"id,omitempty"`
@@ -919,133 +956,6 @@ func (m *Middlewares) filterSingleResourceByOwnership(
 
 	// Owned → allow, and we can safely return original body bytes.
 	return body, true, nil
-}
-
-// authTxProxyAccess checks RBAC and query params for TxProxy access.
-func (m *Middlewares) authTxProxyAccess(w http.ResponseWriter, r *http.Request) error {
-	roles, ok := r.Context().Value(keyRoles).([]string)
-	if !ok || len(roles) == 0 {
-		utils.BuildErrorResponse(m.Log, w, exceptions.ErrTokenMissing(nil))
-		return fmt.Errorf("no roles")
-	}
-	for _, role := range roles {
-		if ok, _ := m.Enforcer.Enforce(role, r.Method, r.URL.Path); ok {
-			return nil
-		}
-	}
-	utils.BuildErrorResponse(m.Log, w, exceptions.ErrAuthInvalidRole(fmt.Errorf("forbidden: role not allowed to access terminology service")))
-	return fmt.Errorf("access denied")
-}
-
-// buildTxProxyURL builds the full URL for the terminology server proxy.
-// Uses url.URL semantics to prevent URL injection, mirroring the same
-// SSRF-hardened pattern used in doFHIRProxyRequest. Path segments are
-// properly encoded and any special characters (//, @, etc.) are handled
-// as literal path content, not host/authority separators.
-func buildTxProxyURL(target string, r *http.Request, prefix, version string) string {
-	q := r.URL.Query()
-	hasFilter := strings.TrimSpace(q.Get("filter")) != ""
-	hasCount := strings.TrimSpace(q.Get("count")) != ""
-	if !hasFilter && !hasCount {
-		return ""
-	}
-	relativePath := strings.TrimPrefix(r.URL.Path, fmt.Sprintf("/%s/%s/tx", prefix, version))
-	if relativePath == "" {
-		return target
-	}
-	if strings.Contains(relativePath, "..") {
-		return ""
-	}
-	targetURL, err := url.Parse(target)
-	if err != nil {
-		return ""
-	}
-	targetURL = targetURL.JoinPath(relativePath)
-	targetURL.RawQuery = r.URL.RawQuery
-	return targetURL.String()
-}
-
-func (m *Middlewares) TxProxy(target string) http.Handler {
-	parsedTarget, err := url.Parse(target)
-	if err != nil {
-		panic(fmt.Sprintf("invalid TxProxy target URL: %v", err))
-	}
-	client := &http.Client{
-		Timeout:       15 * time.Second,
-		Transport:     &http.Transport{MaxIdleConnsPerHost: 100},
-		CheckRedirect: allowedRedirectHost(parsedTarget.Host),
-	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := m.authTxProxyAccess(w, r); err != nil {
-			return
-		}
-
-		fullURL := buildTxProxyURL(target, r, m.InternalConfig.App.EndpointPrefix, m.InternalConfig.App.Version)
-		if fullURL == "" {
-			w.WriteHeader(http.StatusAccepted)
-			return
-		}
-
-		// SSRF protection: verify the final URL host matches the expected target.
-		if verr := validateProxyURLHost(fullURL, target); verr != nil {
-			m.Log.Error("TxProxy URL validation failed", zap.Error(verr))
-			utils.BuildErrorResponse(m.Log, w, exceptions.ErrCreateHTTPRequest(verr))
-			return
-		}
-
-		bodyBytes, _ := r.Context().Value(constvars.CONTEXT_RAW_BODY).([]byte)
-		if bodyBytes == nil {
-			bodyBytes = []byte{}
-		}
-
-		m.doTxProxyRequest(w, r, fullURL, bodyBytes, client)
-	})
-}
-
-// doTxProxyRequest executes a proxy request to the terminology server and streams the response.
-func (m *Middlewares) doTxProxyRequest(w http.ResponseWriter, r *http.Request, fullURL string, bodyBytes []byte, client *http.Client) {
-	proxyCtx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
-	defer cancel()
-
-	// #nosec — SSRF-safe: fullURL host is validated by validateProxyURLHost
-	// (called in TxProxy before doTxProxyRequest) and URL is constructed via
-	// buildTxProxyURL using url.URL.JoinPath which makes the host immutable.
-	// allowedRedirectHost (CheckRedirect) adds transport-level protection.
-	req, err := http.NewRequestWithContext(proxyCtx, r.Method, fullURL, bytes.NewReader(bodyBytes))
-	if err != nil {
-		utils.BuildErrorResponse(m.Log, w, exceptions.ErrCreateHTTPRequest(err))
-		return
-	}
-
-	req.Header.Set("Accept", "application/fhir+json")
-	if contentType := r.Header.Get("Content-Type"); contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(proxyCtx.Err(), context.DeadlineExceeded) {
-			utils.BuildErrorResponse(m.Log, w, exceptions.ErrServerDeadlineExceeded(err))
-			return
-		}
-		utils.BuildErrorResponse(m.Log, w, exceptions.ErrSendHTTPRequest(err))
-		return
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	for k, v := range resp.Header {
-		if strings.HasPrefix(k, "Access-Control-") || k == "Content-Length" || k == "Connection" {
-			continue
-		}
-		for _, val := range v {
-			w.Header().Add(k, val)
-		}
-	}
-
-	w.WriteHeader(resp.StatusCode)
-	if _, err := io.Copy(w, resp.Body); err != nil {
-		m.Log.Warn("failed to copy response body", zap.Error(err))
-	}
 }
 
 // collectReferences walks arbitrary JSON and collects all "reference" string fields.
