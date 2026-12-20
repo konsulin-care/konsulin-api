@@ -239,7 +239,7 @@ func registerServiceResultHandler(fed *controllers.FederationController, bootstr
 // and tolerates nil. Returns: the controller to mount; never panics.
 func newServicesController(bootstrap *config.Bootstrap, gatewayEnv config.AppGateway, wiring *gatewayWiring, logger *zap.Logger) *controllers.ServicesController {
 	var directory contracts.ListingDirectory
-	var hooks contracts.WebhookClient
+	var hooks contracts.WebhookInvoker
 	if wiring != nil && wiring.client != nil {
 		directory = wiring.client
 		hooks = wiring.client

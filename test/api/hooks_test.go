@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/konsulin-care/gateway-sdk-go/wire"
+	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
 	"github.com/konsulin-care/konsulin-api/internal/app/delivery/http/controllers"
 	"github.com/konsulin-care/konsulin-api/internal/app/delivery/http/routers"
 	servicecore "github.com/konsulin-care/konsulin-api/internal/app/services/core/services"
@@ -45,12 +46,12 @@ type hookCall struct {
 	Valid   bool
 }
 
-// hookSignatureClient is a contracts.WebhookClient that verifies the inbound
+// hookSignatureClient is a contracts.WebhookInvoker that verifies the inbound
 // payload signature the way the gateway does: the client body carries a
 // "payload" string and its HMAC-SHA256 "signature"; the invocation envelope
 // wraps that body as input. A missing or mismatching signature is refused
 // with a gateway 401 wire error before any work, mirroring a rejected signed
-// payload.
+// payload. The interpret listing is async; every other listing is sync.
 type hookSignatureClient struct {
 	mu    sync.Mutex
 	key   []byte
@@ -65,30 +66,35 @@ func newHookSignatureClient(key string) *hookSignatureClient {
 	return &hookSignatureClient{key: []byte(key), reply: []byte(hooksSyncReply)}
 }
 
-// Enqueue verifies the signature and records one async invocation.
+// Invoke verifies the signature, records the invocation and returns an
+// async result for interpret and a sync result for every other service.
 // Parameters: ctx is ignored, to the recipient party, service the listing
 // name, userRef the end-user hash, data the invocation envelope.
-// Returns: a 401 wire error for a bad signature, otherwise nil.
-func (c *hookSignatureClient) Enqueue(_ context.Context, _, service, _ string, data []byte) error {
-	return c.record(service, data)
-}
-
-// Sync verifies the signature, records the invocation and returns the
-// configured reply.
-// Parameters: ctx is ignored, to the recipient party, service the listing
-// name, userRef the end-user hash, data the invocation envelope.
-// Returns: the reply and nil, or a 401 wire error for a bad signature.
-func (c *hookSignatureClient) Sync(_ context.Context, _, service, _ string, data []byte) ([]byte, error) {
+// Returns: the mode-aware result and nil, or a 401 wire error for a bad
+// signature.
+func (c *hookSignatureClient) Invoke(_ context.Context, _, service, _ string, data []byte) (*contracts.InvokeResult, error) {
 	if err := c.record(service, data); err != nil {
 		return nil, err
 	}
-	return append([]byte(nil), c.reply...), nil
+	if service == "interpret" {
+		return &contracts.InvokeResult{Mode: "async", WebhookID: "wh-hooks-test"}, nil
+	}
+	return &contracts.InvokeResult{
+		Mode: "sync", Status: http.StatusOK,
+		ContentType: "application/jose", Body: append([]byte(nil), c.reply...),
+	}, nil
 }
 
-// Status is unused by these scenarios.
-// Parameters: ctx and id are ignored.
-// Returns: an empty state and nil.
-func (*hookSignatureClient) Status(context.Context, string) (string, error) { return "", nil }
+// OpenReply returns the configured inline reply for a 2xx sync result and a
+// ProviderStatusError otherwise.
+// Parameters: ctx, to and service are ignored, res the sync invoke result.
+// Returns: the opened reply and nil, or the provider status error.
+func (c *hookSignatureClient) OpenReply(_ context.Context, _, _ string, res *contracts.InvokeResult) ([]byte, error) {
+	if res != nil && (res.Status < 200 || res.Status > 299) {
+		return nil, &contracts.ProviderStatusError{Status: res.Status}
+	}
+	return append([]byte(nil), c.reply...), nil
+}
 
 // record verifies the envelope's payload signature and appends the attempt.
 // Parameters: service is the listing name, data the invocation envelope.

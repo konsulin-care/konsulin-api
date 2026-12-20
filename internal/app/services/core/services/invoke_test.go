@@ -16,38 +16,44 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// invokeHooks is a contracts.WebhookClient double that records the sealed
-// payload of the last enqueue and serves a scripted sync reply or error.
+// invokeHooks is a contracts.WebhookInvoker double that records the sealed
+// payload of the last invocation and serves a scripted result, sync reply or
+// error.
 type invokeHooks struct {
-	enqueueErr error
-	syncReply  []byte
-	syncErr    error
-	to         string
-	service    string
-	userRef    string
-	data       []byte
-	enqueued   int
-	synced     int
+	invokeErr error
+	result    *contracts.InvokeResult
+	reply     []byte
+	openErr   error
+	to        string
+	service   string
+	userRef   string
+	data      []byte
+	invoked   int
+	opened    int
 }
 
-var _ contracts.WebhookClient = (*invokeHooks)(nil)
+var _ contracts.WebhookInvoker = (*invokeHooks)(nil)
 
-func (h *invokeHooks) Enqueue(_ context.Context, to, service, userRef string, data []byte) error {
-	h.enqueued++
+func (h *invokeHooks) Invoke(_ context.Context, to, service, userRef string, data []byte) (*contracts.InvokeResult, error) {
+	h.invoked++
 	h.to, h.service, h.userRef, h.data = to, service, userRef, data
-	return h.enqueueErr
-}
-
-func (h *invokeHooks) Sync(_ context.Context, to, service, userRef string, data []byte) ([]byte, error) {
-	h.synced++
-	h.to, h.service, h.userRef, h.data = to, service, userRef, data
-	if h.syncErr != nil {
-		return nil, h.syncErr
+	if h.invokeErr != nil {
+		return nil, h.invokeErr
 	}
-	return h.syncReply, nil
+	return h.result, nil
 }
 
-func (*invokeHooks) Status(context.Context, string) (string, error) { return "", nil }
+func (h *invokeHooks) OpenReply(_ context.Context, to, service string, res *contracts.InvokeResult) ([]byte, error) {
+	h.opened++
+	h.to, h.service = to, service
+	if h.openErr != nil {
+		return nil, h.openErr
+	}
+	if res != nil && (res.Status < 200 || res.Status > 299) {
+		return nil, &contracts.ProviderStatusError{Status: res.Status}
+	}
+	return h.reply, nil
+}
 
 // invokeRecorder is a ServiceRequestRecorder double that records the last
 // receipt and returns a fixed ServiceRequest id.
@@ -98,7 +104,10 @@ func invokeCtx() context.Context {
 // data carries the client body as input and a backend-built context, and a
 // client-supplied context inside the body is discarded.
 func TestInvokeSealsClientInputAndBackendContext(t *testing.T) {
-	hooks := &invokeHooks{syncReply: []byte(`{"ok":true}`)}
+	hooks := &invokeHooks{
+		result: &contracts.InvokeResult{Mode: InvokeModeSync, Status: http.StatusOK},
+		reply:  []byte(`{"ok":true}`),
+	}
 	recorder := &invokeRecorder{id: "sr-1"}
 	inv := NewInvoker(hooks, &invokeDirectory{}, recorder)
 
@@ -123,19 +132,20 @@ func TestInvokeSealsClientInputAndBackendContext(t *testing.T) {
 	assert.Equal(t, constvars.KonsulinRolePractitioner, data.Context.Role, "role must be backend-built")
 	assert.Equal(t, "Patient/pat-9", data.Context.SubjectRef, "subject_ref must be backend-built")
 	assert.Equal(t, "req-42", data.Context.RequestID, "request_id must be backend-built")
-	assert.Equal(t, "peppered-user-ref", hooks.userRef, "the enqueue must carry the backend user_ref")
+	assert.Equal(t, "peppered-user-ref", hooks.userRef, "the invocation must carry the backend user_ref")
 	assert.Equal(t, "prov-1", hooks.to, "the invocation must target the provider")
 	assert.Equal(t, "interpret", hooks.service, "the invocation must target the listing name")
 }
 
 // TestInvokeAsyncRecordsServiceRequestReceipt covers assertion 2: an async
-// invocation creates a ServiceRequest identified by the webhook id with the
-// caller as requester and returns its id.
+// invocation creates a ServiceRequest identified by the gateway-returned
+// webhook id with the caller as requester and returns its id.
 func TestInvokeAsyncRecordsServiceRequestReceipt(t *testing.T) {
-	hooks := &invokeHooks{}
+	hooks := &invokeHooks{result: &contracts.InvokeResult{
+		Mode: InvokeModeAsync, WebhookID: "wh-01JTEST0000000000000000",
+	}}
 	recorder := &invokeRecorder{id: "sr-webhook-7"}
 	inv := NewInvoker(hooks, &invokeDirectory{}, recorder)
-	inv.newWebhookID = func() string { return "wh-01JTEST0000000000000000" }
 
 	out, err := inv.Invoke(invokeCtx(), "Practitioner/prac-1", "prov-1", "interpret",
 		[]byte(`{"q":1}`), "ASYNC")
@@ -143,36 +153,61 @@ func TestInvokeAsyncRecordsServiceRequestReceipt(t *testing.T) {
 	require.NotNil(t, out)
 	assert.Equal(t, "sr-webhook-7", out.ServiceRequestID, "async must return the receipt id")
 	assert.Nil(t, out.Reply, "async carries no reply")
-	assert.Equal(t, 1, hooks.enqueued, "async must enqueue exactly once")
+	assert.Equal(t, 1, hooks.invoked, "async must invoke the gateway exactly once")
+	assert.Equal(t, 0, hooks.opened, "async opens no reply")
 	require.NotNil(t, recorder.receipt, "async must create a ServiceRequest receipt")
 	require.Len(t, recorder.receipt.Identifier, 1, "the receipt must carry one identifier")
 	assert.Equal(t, WebhookIdentifierSystem, recorder.receipt.Identifier[0].System,
 		"the identifier system must be urn:konsulin:webhook-id")
 	assert.Equal(t, "wh-01JTEST0000000000000000", recorder.receipt.Identifier[0].Value,
-		"the identifier value must be the webhook id")
+		"the identifier value must be the gateway-returned webhook id")
 	assert.Equal(t, "Practitioner/prac-1", recorder.receipt.Requester, "the requester must be the caller")
 }
 
 // TestInvokeSyncReplyAndGatewayPaymentRequired covers assertion 3: a sync
-// invocation returns the opened reply, and a gateway 402 surfaces as a 402
-// carrying the listing id, price and price_scope.
+// invocation returns the opened reply whatever mode the caller passed, a
+// non-2xx provider status surfaces as ProviderStatusError without a receipt,
+// and a gateway 402 surfaces as a 402 carrying the listing id, price and
+// price_scope.
 func TestInvokeSyncReplyAndGatewayPaymentRequired(t *testing.T) {
-	t.Run("sync returns the opened reply", func(t *testing.T) {
-		hooks := &invokeHooks{syncReply: []byte(`{"answer":42}`)}
+	t.Run("sync returns the opened reply whatever mode the caller passed", func(t *testing.T) {
+		hooks := &invokeHooks{
+			result: &contracts.InvokeResult{Mode: InvokeModeSync, Status: http.StatusOK},
+			reply:  []byte(`{"answer":42}`),
+		}
 		recorder := &invokeRecorder{id: "sr-1"}
 		inv := NewInvoker(hooks, &invokeDirectory{}, recorder)
 
 		out, err := inv.Invoke(invokeCtx(), "Practitioner/prac-1", "prov-1", "interpret",
-			[]byte(`{"q":1}`), InvokeModeSync)
+			[]byte(`{"q":1}`), InvokeModeAsync)
 		require.NoError(t, err)
 		require.NotNil(t, out)
 		assert.Equal(t, []byte(`{"answer":42}`), out.Reply, "sync must return the opened reply")
 		assert.Empty(t, out.ServiceRequestID, "sync records no receipt")
 		assert.Equal(t, 0, recorder.calls, "sync must not create a ServiceRequest")
+		assert.Equal(t, 1, hooks.opened, "sync must open the reply")
+	})
+
+	t.Run("non-2xx sync provider status returns ProviderStatusError without receipt", func(t *testing.T) {
+		hooks := &invokeHooks{result: &contracts.InvokeResult{
+			Mode: InvokeModeSync, Status: http.StatusBadGateway,
+		}}
+		recorder := &invokeRecorder{id: "sr-1"}
+		inv := NewInvoker(hooks, &invokeDirectory{}, recorder)
+
+		out, err := inv.Invoke(invokeCtx(), "Practitioner/prac-1", "prov-1", "interpret",
+			[]byte(`{"q":1}`), InvokeModeAsync)
+		require.Error(t, err, "a non-2xx provider status must surface as an error")
+		assert.Nil(t, out, "a failed sync returns no output")
+		assert.Equal(t, 0, recorder.calls, "a failed sync records no receipt")
+
+		var ps *contracts.ProviderStatusError
+		require.True(t, errors.As(err, &ps), "the error must be a ProviderStatusError")
+		assert.Equal(t, http.StatusBadGateway, ps.Status, "the error must carry the provider status")
 	})
 
 	t.Run("gateway 402 surfaces as 402 with listing details", func(t *testing.T) {
-		hooks := &invokeHooks{enqueueErr: &wire.Error{
+		hooks := &invokeHooks{invokeErr: &wire.Error{
 			Code: "GW-PAY-002", Message: "payment required", Status: http.StatusPaymentRequired,
 		}}
 		recorder := &invokeRecorder{id: "sr-1"}

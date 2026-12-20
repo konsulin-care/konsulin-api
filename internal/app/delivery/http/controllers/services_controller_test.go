@@ -68,35 +68,39 @@ func (f *servicesFakeDirectory) Enlist(context.Context, contracts.EnlistRequest)
 
 // servicesFakeHooks records gateway invocations so tests can assert that a
 // 404 path never calls the gateway. The sync members back the T36B inline
-// route: syncReply is the opened reply, syncErr the gateway failure (e.g.
-// a 504 wire error) the handler must pass through.
+// route: reply is the opened reply, invokeErr the gateway failure (e.g. a
+// 504 wire error) the handler must pass through, result the gateway outcome
+// (default async).
 type servicesFakeHooks struct {
-	enqueued    []string
-	syncCalls   int
-	syncTargets []string
-	syncReply   []byte
-	syncErr     error
+	invoked   []string
+	opened    []string
+	result    *contracts.InvokeResult
+	invokeErr error
+	reply     []byte
 }
 
-// Enqueue records the recipient and service of one async invocation.
-func (f *servicesFakeHooks) Enqueue(_ context.Context, to, service, _ string, _ []byte) error {
-	f.enqueued = append(f.enqueued, to+"/"+service)
-	return nil
+// Invoke records the recipient and service of one invocation and answers
+// the configured result or error (async by default).
+func (f *servicesFakeHooks) Invoke(_ context.Context, to, service, _ string, _ []byte) (*contracts.InvokeResult, error) {
+	f.invoked = append(f.invoked, to+"/"+service)
+	if f.invokeErr != nil {
+		return nil, f.invokeErr
+	}
+	if f.result != nil {
+		return f.result, nil
+	}
+	return &contracts.InvokeResult{Mode: services.InvokeModeAsync, WebhookID: "wh-fake"}, nil
 }
 
-// Sync counts the inline invocation, records the recipient and service so
-// a test can prove which listing ran, and answers the configured reply or
-// error so a test can prove the opened reply is returned and a gateway 504
-// keeps its status.
-func (f *servicesFakeHooks) Sync(_ context.Context, to, service, _ string, _ []byte) ([]byte, error) {
-	f.syncCalls++
-	f.syncTargets = append(f.syncTargets, to+"/"+service)
-	return f.syncReply, f.syncErr
-}
-
-// Status is never exercised by these tests.
-func (f *servicesFakeHooks) Status(context.Context, string) (string, error) {
-	return "", nil
+// OpenReply counts the inline open, records the recipient and service so a
+// test can prove which listing ran, and answers the configured reply or a
+// ProviderStatusError for a non-2xx provider status.
+func (f *servicesFakeHooks) OpenReply(_ context.Context, to, service string, res *contracts.InvokeResult) ([]byte, error) {
+	f.opened = append(f.opened, to+"/"+service)
+	if res != nil && (res.Status < 200 || res.Status > 299) {
+		return nil, &contracts.ProviderStatusError{Status: res.Status}
+	}
+	return f.reply, nil
 }
 
 // servicesFakeRecorder returns a fixed async receipt id.
@@ -231,8 +235,8 @@ func TestInvokeServiceAsyncAnswers202WithRequestID(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
 	require.True(t, payload.Success)
 	require.Equal(t, "sr-fixed-1", payload.Data["requestId"], "must carry the async receipt id")
-	require.Len(t, hooks.enqueued, 1, "exactly one async invocation")
-	assert.Equal(t, servicesAutomationParty+"/interpret", hooks.enqueued[0],
+	require.Len(t, hooks.invoked, 1, "exactly one async invocation")
+	assert.Equal(t, servicesAutomationParty+"/interpret", hooks.invoked[0],
 		"the provider alias must resolve to the party id before invoking")
 	assert.Equal(t, 1, dir.findCalls, "the listing must be resolved exactly once")
 }
@@ -265,7 +269,7 @@ func TestInvokeServiceUnknownOrForbiddenAnswers404WithoutGatewayCall(t *testing.
 			mux.ServeHTTP(rec, servicesRequest(http.MethodPost, tc.target, `{"x":1}`, "Guest"))
 
 			require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
-			assert.Empty(t, hooks.enqueued, "no gateway invocation may happen on a 404")
+			assert.Empty(t, hooks.invoked, "no gateway invocation may happen on a 404")
 			assert.Equal(t, tc.wantFind, dir.findCalls, "the lookup seam must only run when the deny is the listing miss")
 		})
 	}
@@ -329,7 +333,8 @@ func TestSyncServiceReturnsOpenedReplyAndPassesGateway504(t *testing.T) {
 	ctrl, _, hooks := newServicesTestFixture(t)
 	mux := newServicesTestMux(ctrl)
 
-	hooks.syncReply = []byte(`{"answer":42}`)
+	hooks.result = &contracts.InvokeResult{Mode: services.InvokeModeSync, Status: http.StatusOK}
+	hooks.reply = []byte(`{"answer":42}`)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, servicesRequest(http.MethodPost,
 		"/services/automation/interpret/sync", `{"prompt":"x"}`, "Guest"))
@@ -342,16 +347,18 @@ func TestSyncServiceReturnsOpenedReplyAndPassesGateway504(t *testing.T) {
 	require.True(t, payload.Success)
 	assert.JSONEq(t, `{"answer":42}`, string(payload.Data),
 		"sync must return the opened reply body")
-	require.Equal(t, 1, hooks.syncCalls, "exactly one inline invocation")
+	require.Len(t, hooks.opened, 1, "exactly one inline invocation")
 
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, servicesRequest(http.MethodPost,
 		"/services/automation/send-wa-link/sync", `{}`, "Guest"))
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
-	assert.Equal(t, 1, hooks.syncCalls, "a denied sync must not reach the gateway")
+	assert.Len(t, hooks.opened, 1, "a denied sync must not reach the gateway")
 
-	hooks.syncReply = nil
-	hooks.syncErr = &wire.Error{
+	// hooks.result and hooks.reply stay configured; switch to a gateway 504.
+	hooks.result = nil
+	hooks.reply = nil
+	hooks.invokeErr = &wire.Error{
 		Code: "GW-SRV-005", Message: "upstream timeout",
 		RequestID: "gw-req-9", Status: http.StatusGatewayTimeout,
 	}
@@ -359,7 +366,7 @@ func TestSyncServiceReturnsOpenedReplyAndPassesGateway504(t *testing.T) {
 	mux.ServeHTTP(rec, servicesRequest(http.MethodPost,
 		"/services/automation/interpret/sync", `{"prompt":"x"}`, "Guest"))
 	require.Equal(t, http.StatusGatewayTimeout, rec.Code, rec.Body.String())
-	assert.Equal(t, 2, hooks.syncCalls, "the failing sync must reach the gateway once")
+	assert.Len(t, hooks.invoked, 2, "the failing sync must reach the gateway once")
 }
 
 // TestGetServiceRequestReturnsOwnerViewAnd404ToOthers covers the second
@@ -464,8 +471,8 @@ func TestHookInterpretAliasAnswers202WithRequestID(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
 	require.True(t, payload.Success)
 	require.Equal(t, "sr-fixed-1", payload.Data["requestId"], "must carry the async receipt id")
-	require.Len(t, hooks.enqueued, 1, "exactly one async invocation")
-	assert.Equal(t, servicesAutomationParty+"/interpret", hooks.enqueued[0],
+	require.Len(t, hooks.invoked, 1, "exactly one async invocation")
+	assert.Equal(t, servicesAutomationParty+"/interpret", hooks.invoked[0],
 		"the alias must invoke automation/interpret")
 	assert.Equal(t, 1, dir.findCalls, "the listing must be resolved exactly once")
 }
@@ -475,7 +482,8 @@ func TestHookInterpretAliasAnswers202WithRequestID(t *testing.T) {
 // sync automation/modify-profile invocation and returns its opened reply.
 func TestHookSynchronousModifyProfileRunsSyncInvocation(t *testing.T) {
 	ctrl, _, hooks := newServicesTestFixture(t)
-	hooks.syncReply = []byte(`{"saved":true}`)
+	hooks.result = &contracts.InvokeResult{Mode: services.InvokeModeSync, Status: http.StatusOK}
+	hooks.reply = []byte(`{"saved":true}`)
 	mux := newServicesTestHookMux(ctrl)
 
 	rec := httptest.NewRecorder()
@@ -491,11 +499,10 @@ func TestHookSynchronousModifyProfileRunsSyncInvocation(t *testing.T) {
 	require.True(t, payload.Success)
 	assert.JSONEq(t, `{"saved":true}`, string(payload.Data),
 		"the alias must return the opened reply body")
-	require.Equal(t, 1, hooks.syncCalls, "exactly one sync invocation")
-	require.Len(t, hooks.syncTargets, 1)
-	assert.Equal(t, servicesAutomationParty+"/modify-profile", hooks.syncTargets[0],
-		"the alias must sync the automation modify-profile listing")
-	assert.Empty(t, hooks.enqueued, "the alias must not enqueue an async invocation")
+	require.Len(t, hooks.opened, 1, "exactly one sync reply open")
+	require.Len(t, hooks.invoked, 1, "exactly one gateway invocation")
+	assert.Equal(t, servicesAutomationParty+"/modify-profile", hooks.invoked[0],
+		"the alias must invoke the automation modify-profile listing")
 }
 
 // TestUnmappedHookServiceNameAnswers404 covers the third T38 assertion: a
@@ -515,8 +522,8 @@ func TestUnmappedHookServiceNameAnswers404(t *testing.T) {
 		mux.ServeHTTP(rec, servicesRequest(http.MethodPost, target, `{}`, "Guest"))
 		require.Equal(t, http.StatusNotFound, rec.Code, target)
 	}
-	assert.Empty(t, hooks.enqueued, "no async invocation may happen on a 404")
-	assert.Zero(t, hooks.syncCalls, "no sync invocation may happen on a 404")
+	assert.Empty(t, hooks.invoked, "no invocation may happen on a 404")
+	assert.Empty(t, hooks.opened, "no sync reply may be opened on a 404")
 }
 
 // TestServiceRequestResultAliasServesOwnerView pins the fourth T38 alias:

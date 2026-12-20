@@ -13,7 +13,6 @@ import (
 	"github.com/konsulin-care/konsulin-api/internal/pkg/exceptions"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_dto"
 
-	"github.com/google/uuid"
 	"github.com/konsulin-care/gateway-sdk-go/wire"
 )
 
@@ -107,23 +106,22 @@ func (e *PaymentRequiredError) Unwrap() error {
 // async (enqueue plus ServiceRequest receipt) or sync (opened reply), and
 // maps a gateway 402 to a payment-required error carrying the listing.
 type Invoker struct {
-	hooks        contracts.WebhookClient
-	listings     contracts.ListingDirectory
-	recorder     ServiceRequestRecorder
-	newWebhookID func() string
+	hooks    contracts.WebhookInvoker
+	listings contracts.ListingDirectory
+	recorder ServiceRequestRecorder
 }
 
-// NewInvoker builds an Invoker over the gateway webhook client, the listing
+// NewInvoker builds an Invoker over the gateway webhook invoker, the listing
 // directory used to enrich 402 answers and the async receipt recorder.
 //
 // Parameters:
-//   - hooks routes the async enqueue and the sync forward.
+//   - hooks routes mode-agnostic webhook invocations and opens sync replies.
 //   - listings resolves the paid listing behind a gateway 402 (may be nil).
 //   - recorder persists the async ServiceRequest receipt (may be nil only
 //     when async invocations are never used).
 //
 // Returns: an Invoker ready to serve Invoke. Never panics.
-func NewInvoker(hooks contracts.WebhookClient, listings contracts.ListingDirectory,
+func NewInvoker(hooks contracts.WebhookInvoker, listings contracts.ListingDirectory,
 	recorder ServiceRequestRecorder,
 ) *Invoker {
 	return &Invoker{hooks: hooks, listings: listings, recorder: recorder}
@@ -160,26 +158,29 @@ func (inv *Invoker) Invoke(ctx context.Context, caller, provider, name string,
 		return nil, err
 	}
 	userRef := ctxString(ctx, ContextKeyUserRef)
-
-	switch strings.ToLower(strings.TrimSpace(mode)) {
+	_ = mode // the gateway listing owns the mode; dispatch follows the outcome
+	result, err := inv.hooks.Invoke(ctx, provider, name, userRef, data)
+	if err != nil {
+		return nil, inv.gatewayError(ctx, provider, name, err)
+	}
+	if result == nil {
+		return nil, contracts.ErrUnexpectedInvokeMode
+	}
+	switch result.Mode {
 	case InvokeModeAsync:
-		if err := inv.hooks.Enqueue(ctx, provider, name, userRef, data); err != nil {
-			return nil, inv.gatewayError(ctx, provider, name, err)
-		}
-		id, err := inv.record(ctx, caller, ctxString(ctx, ContextKeySubjectRef))
+		id, err := inv.record(ctx, caller, ctxString(ctx, ContextKeySubjectRef), result.WebhookID)
 		if err != nil {
 			return nil, err
 		}
 		return &InvokeOutput{ServiceRequestID: id}, nil
 	case InvokeModeSync:
-		reply, err := inv.hooks.Sync(ctx, provider, name, userRef, data)
+		reply, err := inv.hooks.OpenReply(ctx, provider, name, result)
 		if err != nil {
 			return nil, inv.gatewayError(ctx, provider, name, err)
 		}
 		return &InvokeOutput{Reply: reply}, nil
 	default:
-		return nil, exceptions.BuildNewCustomError(nil, constvars.StatusBadRequest,
-			"unsupported invocation mode", "INVOCATION_MODE_UNSUPPORTED")
+		return nil, contracts.ErrUnexpectedInvokeMode
 	}
 }
 
@@ -246,25 +247,21 @@ func ctxStrings(ctx context.Context, key any) []string {
 	return s
 }
 
-// record mints the webhook id and persists the async receipt, returning the
-// created ServiceRequest id.
+// record persists the async receipt carrying the gateway's webhook id,
+// returning the created ServiceRequest id.
 //
 // Parameters:
 //   - ctx bounds the write, caller is the requester reference, subjectRef
-//     the optional subject reference.
+//     the optional subject reference, webhookID the gateway-returned id.
 //
 // Returns: the ServiceRequest id, or the recorder error. Never panics.
-func (inv *Invoker) record(ctx context.Context, caller, subjectRef string) (string, error) {
+func (inv *Invoker) record(ctx context.Context, caller, subjectRef, webhookID string) (string, error) {
 	if inv.recorder == nil {
 		return "", errors.New("invoke: no service request recorder configured")
 	}
-	mint := inv.newWebhookID
-	if mint == nil {
-		mint = uuid.NewString
-	}
 	receipt := &InvocationServiceRequest{
 		Identifier: []fhir_dto.Identifier{
-			{System: WebhookIdentifierSystem, Value: mint()},
+			{System: WebhookIdentifierSystem, Value: webhookID},
 		},
 		Requester: caller,
 		Subject:   subjectRef,
