@@ -168,6 +168,32 @@ func registerFederation(bootstrap *config.Bootstrap, ctrls *routers.Controllers,
 	// when no sealed file exists (BK-PEPPER-001); the fetch itself keeps
 	// the APP_PEPPER fallback on zero or multiple listings.
 	go federation.FetchPepperAfterEnrollment(context.Background(), enroller, client, client, logger)
+	// T13: once enrollment completes, warn when the listings the backend
+	// needs an inline reply from are configured async.
+	go warnListingModesAfterEnrollment(context.Background(), enroller, client, cfg.AutomationPartyID, logger)
+}
+
+// warnListingModesAfterEnrollment polls the enroller until it reports
+// enrolled (or ctx is done), then logs one warning per async listing among
+// modify-profile on the automation party and federation-pepper.
+// Parameters: ctx bounds the wait and the discovery read; status is the
+// enroller published as contracts.GatewayStatus; directory reads the gateway
+// listings; automationPartyID is the automation provider party; logger
+// reports and tolerates nil. Returns nothing; never panics.
+func warnListingModesAfterEnrollment(ctx context.Context, status contracts.GatewayStatus, directory contracts.ListingDirectory, automationPartyID string, logger *zap.Logger) {
+	if status == nil {
+		return
+	}
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	for !status.Enrolled() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+	federation.WarnAsyncReplyListings(ctx, directory, automationPartyID, logger)
 }
 
 // registerSettlementHandler binds the payment usecase's HandleSettlement to
