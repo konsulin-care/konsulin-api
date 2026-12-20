@@ -89,7 +89,7 @@ func (f *servicesFakeHooks) Invoke(_ context.Context, to, service, _ string, _ [
 	if f.result != nil {
 		return f.result, nil
 	}
-	return &contracts.InvokeResult{Mode: services.InvokeModeAsync, WebhookID: "wh-fake"}, nil
+	return &contracts.InvokeResult{Mode: "async", WebhookID: "wh-fake"}, nil
 }
 
 // OpenReply counts the inline open, records the recipient and service so a
@@ -333,7 +333,7 @@ func TestSyncServiceReturnsOpenedReplyAndPassesGateway504(t *testing.T) {
 	ctrl, _, hooks := newServicesTestFixture(t)
 	mux := newServicesTestMux(ctrl)
 
-	hooks.result = &contracts.InvokeResult{Mode: services.InvokeModeSync, Status: http.StatusOK}
+	hooks.result = &contracts.InvokeResult{Mode: "sync", Status: http.StatusOK}
 	hooks.reply = []byte(`{"answer":42}`)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, servicesRequest(http.MethodPost,
@@ -367,6 +367,56 @@ func TestSyncServiceReturnsOpenedReplyAndPassesGateway504(t *testing.T) {
 		"/services/automation/interpret/sync", `{"prompt":"x"}`, "Guest"))
 	require.Equal(t, http.StatusGatewayTimeout, rec.Code, rec.Body.String())
 	assert.Len(t, hooks.invoked, 2, "the failing sync must reach the gateway once")
+}
+
+// TestServicesRoutesRenderOutcomeByGatewayMode covers the cross-mode
+// contract: each services route reacts to the gateway's outcome regardless
+// of which route was called. A sync route receiving an async outcome
+// answers 202 with the receipt as requestId; the canonical route receiving
+// a sync outcome answers 200 with the opened reply as data.
+func TestServicesRoutesRenderOutcomeByGatewayMode(t *testing.T) {
+	t.Run("sync route answers 202 requestId for an async outcome", func(t *testing.T) {
+		ctrl, _, hooks := newServicesTestFixture(t)
+		hooks.result = &contracts.InvokeResult{Mode: "async", WebhookID: "wh-cross-1"}
+		mux := newServicesTestMux(ctrl)
+
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, servicesRequest(http.MethodPost,
+			"/services/automation/interpret/sync", `{"prompt":"x"}`, "Guest"))
+
+		require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+		var payload struct {
+			Success bool              `json:"success"`
+			Data    map[string]string `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+		require.True(t, payload.Success)
+		assert.Equal(t, "sr-fixed-1", payload.Data["requestId"],
+			"an async outcome must answer 202 with the receipt id")
+		assert.Empty(t, hooks.opened, "an async outcome must not open a reply")
+	})
+
+	t.Run("canonical route answers 200 reply for a sync outcome", func(t *testing.T) {
+		ctrl, _, hooks := newServicesTestFixture(t)
+		hooks.result = &contracts.InvokeResult{Mode: "sync", Status: http.StatusOK}
+		hooks.reply = []byte(`{"answer":42}`)
+		mux := newServicesTestMux(ctrl)
+
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, servicesRequest(http.MethodPost,
+			"/services/automation/interpret", `{"prompt":"x"}`, "Guest"))
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var payload struct {
+			Success bool            `json:"success"`
+			Data    json.RawMessage `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+		require.True(t, payload.Success)
+		assert.JSONEq(t, `{"answer":42}`, string(payload.Data),
+			"a sync outcome must answer 200 with the opened reply")
+		require.Len(t, hooks.opened, 1, "the sync outcome must open exactly one reply")
+	})
 }
 
 // TestGetServiceRequestReturnsOwnerViewAnd404ToOthers covers the second
@@ -482,7 +532,7 @@ func TestHookInterpretAliasAnswers202WithRequestID(t *testing.T) {
 // sync automation/modify-profile invocation and returns its opened reply.
 func TestHookSynchronousModifyProfileRunsSyncInvocation(t *testing.T) {
 	ctrl, _, hooks := newServicesTestFixture(t)
-	hooks.result = &contracts.InvokeResult{Mode: services.InvokeModeSync, Status: http.StatusOK}
+	hooks.result = &contracts.InvokeResult{Mode: "sync", Status: http.StatusOK}
 	hooks.reply = []byte(`{"saved":true}`)
 	mux := newServicesTestHookMux(ctrl)
 

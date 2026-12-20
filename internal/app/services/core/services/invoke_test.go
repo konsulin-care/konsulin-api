@@ -105,14 +105,14 @@ func invokeCtx() context.Context {
 // client-supplied context inside the body is discarded.
 func TestInvokeSealsClientInputAndBackendContext(t *testing.T) {
 	hooks := &invokeHooks{
-		result: &contracts.InvokeResult{Mode: InvokeModeSync, Status: http.StatusOK},
+		result: &contracts.InvokeResult{Mode: "sync", Status: http.StatusOK},
 		reply:  []byte(`{"ok":true}`),
 	}
 	recorder := &invokeRecorder{id: "sr-1"}
 	inv := NewInvoker(hooks, &invokeDirectory{}, recorder)
 
 	body := []byte(`{"context":{"user_ref":"attacker","role":"superadmin","subject_ref":"Patient/evil","request_id":"spoofed"},"q":1}`)
-	out, err := inv.Invoke(invokeCtx(), "Practitioner/prac-1", "prov-1", "interpret", body, InvokeModeSync)
+	out, err := inv.Invoke(invokeCtx(), "Practitioner/prac-1", "prov-1", "interpret", body)
 	require.NoError(t, err)
 	require.NotNil(t, out)
 
@@ -142,13 +142,13 @@ func TestInvokeSealsClientInputAndBackendContext(t *testing.T) {
 // webhook id with the caller as requester and returns its id.
 func TestInvokeAsyncRecordsServiceRequestReceipt(t *testing.T) {
 	hooks := &invokeHooks{result: &contracts.InvokeResult{
-		Mode: InvokeModeAsync, WebhookID: "wh-01JTEST0000000000000000",
+		Mode: "async", WebhookID: "wh-01JTEST0000000000000000",
 	}}
 	recorder := &invokeRecorder{id: "sr-webhook-7"}
 	inv := NewInvoker(hooks, &invokeDirectory{}, recorder)
 
 	out, err := inv.Invoke(invokeCtx(), "Practitioner/prac-1", "prov-1", "interpret",
-		[]byte(`{"q":1}`), "ASYNC")
+		[]byte(`{"q":1}`))
 	require.NoError(t, err)
 	require.NotNil(t, out)
 	assert.Equal(t, "sr-webhook-7", out.ServiceRequestID, "async must return the receipt id")
@@ -165,21 +165,20 @@ func TestInvokeAsyncRecordsServiceRequestReceipt(t *testing.T) {
 }
 
 // TestInvokeSyncReplyAndGatewayPaymentRequired covers assertion 3: a sync
-// invocation returns the opened reply whatever mode the caller passed, a
-// non-2xx provider status surfaces as ProviderStatusError without a receipt,
-// and a gateway 402 surfaces as a 402 carrying the listing id, price and
-// price_scope.
+// outcome returns the opened reply, a non-2xx provider status surfaces as
+// ProviderStatusError without a receipt, and a gateway 402 surfaces as a
+// 402 carrying the listing id, price and price_scope.
 func TestInvokeSyncReplyAndGatewayPaymentRequired(t *testing.T) {
-	t.Run("sync returns the opened reply whatever mode the caller passed", func(t *testing.T) {
+	t.Run("sync returns the opened reply", func(t *testing.T) {
 		hooks := &invokeHooks{
-			result: &contracts.InvokeResult{Mode: InvokeModeSync, Status: http.StatusOK},
+			result: &contracts.InvokeResult{Mode: "sync", Status: http.StatusOK},
 			reply:  []byte(`{"answer":42}`),
 		}
 		recorder := &invokeRecorder{id: "sr-1"}
 		inv := NewInvoker(hooks, &invokeDirectory{}, recorder)
 
 		out, err := inv.Invoke(invokeCtx(), "Practitioner/prac-1", "prov-1", "interpret",
-			[]byte(`{"q":1}`), InvokeModeAsync)
+			[]byte(`{"q":1}`))
 		require.NoError(t, err)
 		require.NotNil(t, out)
 		assert.Equal(t, []byte(`{"answer":42}`), out.Reply, "sync must return the opened reply")
@@ -190,13 +189,13 @@ func TestInvokeSyncReplyAndGatewayPaymentRequired(t *testing.T) {
 
 	t.Run("non-2xx sync provider status returns ProviderStatusError without receipt", func(t *testing.T) {
 		hooks := &invokeHooks{result: &contracts.InvokeResult{
-			Mode: InvokeModeSync, Status: http.StatusBadGateway,
+			Mode: "sync", Status: http.StatusBadGateway,
 		}}
 		recorder := &invokeRecorder{id: "sr-1"}
 		inv := NewInvoker(hooks, &invokeDirectory{}, recorder)
 
 		out, err := inv.Invoke(invokeCtx(), "Practitioner/prac-1", "prov-1", "interpret",
-			[]byte(`{"q":1}`), InvokeModeAsync)
+			[]byte(`{"q":1}`))
 		require.Error(t, err, "a non-2xx provider status must surface as an error")
 		assert.Nil(t, out, "a failed sync returns no output")
 		assert.Equal(t, 0, recorder.calls, "a failed sync records no receipt")
@@ -217,7 +216,7 @@ func TestInvokeSyncReplyAndGatewayPaymentRequired(t *testing.T) {
 		inv := NewInvoker(hooks, dir, recorder)
 
 		out, err := inv.Invoke(invokeCtx(), "Practitioner/prac-1", "prov-1", "interpret",
-			[]byte(`{"q":1}`), InvokeModeAsync)
+			[]byte(`{"q":1}`))
 		require.Error(t, err, "a gateway 402 must surface as an error")
 		assert.Nil(t, out, "a refused invocation returns no output")
 		assert.Equal(t, 0, recorder.calls, "a refused invocation records no receipt")

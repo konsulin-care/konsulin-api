@@ -20,16 +20,6 @@ import (
 // invocation's webhook id is recorded on the async ServiceRequest receipt.
 const WebhookIdentifierSystem = "urn:konsulin:webhook-id"
 
-// Invocation modes accepted by Invoke.
-const (
-	// InvokeModeAsync queues the invocation at the gateway and records a
-	// ServiceRequest receipt, returning its id.
-	InvokeModeAsync = "async"
-	// InvokeModeSync forwards the invocation inline and returns the opened
-	// reply.
-	InvokeModeSync = "sync"
-)
-
 // ContextKey is the private key type for invocation context values set by
 // the backend's own middleware, never by the client body.
 type ContextKey string
@@ -129,11 +119,11 @@ func NewInvoker(hooks contracts.WebhookInvoker, listings contracts.ListingDirect
 
 // Invoke runs one service invocation: it builds the sealed data envelope
 // {input, context} from the client body and the backend-owned context
-// (client-supplied context members are discarded), then dispatches by mode.
-// Async mode enqueues at the gateway, records a ServiceRequest identified by
-// the webhook id with the caller as requester, and returns its id; sync mode
-// returns the opened reply. A gateway 402 surfaces as a 402 carrying the
-// listing's id, price and price_scope.
+// (client-supplied context members are discarded), then dispatches by the
+// outcome the gateway's listing mode produces. An async outcome records a
+// ServiceRequest identified by the webhook id with the caller as requester
+// and returns its id; a sync outcome returns the opened reply. A gateway
+// 402 surfaces as a 402 carrying the listing's id, price and price_scope.
 //
 // Parameters:
 //   - ctx carries the backend context (request id, roles, user_ref,
@@ -142,13 +132,12 @@ func NewInvoker(hooks contracts.WebhookInvoker, listings contracts.ListingDirect
 //   - provider is the providing party id or alias.
 //   - name is the listing name (gateway service).
 //   - body is the client request body carried verbatim as input.
-//   - mode is InvokeModeAsync or InvokeModeSync (case-insensitive).
 //
 // Returns: the invocation output, or an error — a 402
-// *PaymentRequiredError for a paid listing the gateway refuses, a 400 for
-// an unknown mode, the gateway error otherwise. Never panics.
+// *PaymentRequiredError for a paid listing the gateway refuses, an
+// unexpected mode error, the gateway error otherwise. Never panics.
 func (inv *Invoker) Invoke(ctx context.Context, caller, provider, name string,
-	body []byte, mode string,
+	body []byte,
 ) (*InvokeOutput, error) {
 	if inv == nil || inv.hooks == nil {
 		return nil, contracts.ErrGatewayNotConfigured
@@ -158,7 +147,6 @@ func (inv *Invoker) Invoke(ctx context.Context, caller, provider, name string,
 		return nil, err
 	}
 	userRef := ctxString(ctx, ContextKeyUserRef)
-	_ = mode // the gateway listing owns the mode; dispatch follows the outcome
 	result, err := inv.hooks.Invoke(ctx, provider, name, userRef, data)
 	if err != nil {
 		return nil, inv.gatewayError(ctx, provider, name, err)
@@ -167,13 +155,13 @@ func (inv *Invoker) Invoke(ctx context.Context, caller, provider, name string,
 		return nil, contracts.ErrUnexpectedInvokeMode
 	}
 	switch result.Mode {
-	case InvokeModeAsync:
+	case "async":
 		id, err := inv.record(ctx, caller, ctxString(ctx, ContextKeySubjectRef), result.WebhookID)
 		if err != nil {
 			return nil, err
 		}
 		return &InvokeOutput{ServiceRequestID: id}, nil
-	case InvokeModeSync:
+	case "sync":
 		reply, err := inv.hooks.OpenReply(ctx, provider, name, result)
 		if err != nil {
 			return nil, inv.gatewayError(ctx, provider, name, err)

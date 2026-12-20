@@ -145,9 +145,11 @@ func (ctrl *ServicesController) ListServices(w http.ResponseWriter, r *http.Requ
 // InvokeService serves POST /api/v1/services/{provider}/{name}: authorize
 // (T33 resolve + Casbin, both fail closed 404 before any gateway call),
 // lookup the T30 listing (miss = 404), apply the T37 per-user limiter
-// (deny = 429), queue the T34 async invocation and answer 202 with the
-// receipt as requestId. Parameters: w receives the envelope; r carries
-// the route params, roles and body. Never panics.
+// (deny = 429), then invoke the listing through the mode-agnostic invoker
+// and render its outcome: an async receipt answers 202 with the receipt as
+// requestId; a sync outcome answers 200 with the opened reply as data.
+// Parameters: w receives the envelope; r carries the route params, roles
+// and body. Never panics.
 func (ctrl *ServicesController) InvokeService(w http.ResponseWriter, r *http.Request) {
 	log := ctrl.logger()
 	name, partyID, ok := ctrl.authorizeServiceRoute(w, r, log)
@@ -171,7 +173,7 @@ func (ctrl *ServicesController) InvokeService(w http.ResponseWriter, r *http.Req
 		return
 	}
 	out, err := ctrl.Invoker.Invoke(r.Context(), serviceCallerRef(r.Context()),
-		partyID, name, raw, services.InvokeModeAsync)
+		partyID, name, raw)
 	if err != nil {
 		utils.BuildErrorResponse(log, w, err)
 		return
@@ -180,18 +182,24 @@ func (ctrl *ServicesController) InvokeService(w http.ResponseWriter, r *http.Req
 		utils.BuildErrorResponse(log, w, gatewayUnavailable())
 		return
 	}
-	utils.BuildSuccessResponse(w, constvars.StatusAccepted, constvars.ResponseSuccess,
-		map[string]string{"requestId": out.ServiceRequestID})
+	if out.ServiceRequestID != "" {
+		utils.BuildSuccessResponse(w, constvars.StatusAccepted, constvars.ResponseSuccess,
+			map[string]string{"requestId": out.ServiceRequestID})
+		return
+	}
+	utils.BuildSuccessResponse(w, constvars.StatusOK, constvars.ResponseSuccess,
+		serviceReplyPayload(out.Reply))
 }
 
 // SyncService serves POST /api/v1/services/{provider}/{name}/sync: the
-// same fail-closed authorization as the async invoke (T33 resolve + Casbin
-// on the exact POST path, deny = 404 before any gateway call), then the
-// inline T34 invocation answering 200 with the opened reply body. A
-// gateway answer keeps its own status — a 504 passes through — while an
-// error that already carries a renderable envelope (payment required 402)
-// keeps it. Parameters: w receives the envelope; r carries the route
-// params, roles and body. Never panics.
+// same fail-closed authorization as the canonical invoke (T33 resolve +
+// Casbin on the exact POST path, deny = 404 before any gateway call), then
+// the mode-agnostic invocation and outcome rendering: an async receipt
+// answers 202 with the receipt as requestId; a sync outcome answers 200
+// with the opened reply body. A gateway answer keeps its own status — a
+// 504 passes through — while an error that already carries a renderable
+// envelope (payment required 402) keeps it. Parameters: w receives the
+// envelope; r carries the route params, roles and body. Never panics.
 func (ctrl *ServicesController) SyncService(w http.ResponseWriter, r *http.Request) {
 	log := ctrl.logger()
 	name, partyID, ok := ctrl.authorizeServiceRoute(w, r, log)
@@ -208,13 +216,18 @@ func (ctrl *ServicesController) SyncService(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	out, err := ctrl.Invoker.Invoke(r.Context(), serviceCallerRef(r.Context()),
-		partyID, name, raw, services.InvokeModeSync)
+		partyID, name, raw)
 	if err != nil {
 		renderServiceGatewayError(log, w, err)
 		return
 	}
 	if out == nil {
 		utils.BuildErrorResponse(log, w, gatewayUnavailable())
+		return
+	}
+	if out.ServiceRequestID != "" {
+		utils.BuildSuccessResponse(w, constvars.StatusAccepted, constvars.ResponseSuccess,
+			map[string]string{"requestId": out.ServiceRequestID})
 		return
 	}
 	utils.BuildSuccessResponse(w, constvars.StatusOK, constvars.ResponseSuccess,
