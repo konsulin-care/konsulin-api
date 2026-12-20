@@ -35,8 +35,8 @@ import (
 type GatewayDeps struct {
 	// Payments creates gateway payments (seller-mode checkout).
 	Payments contracts.PaymentClient
-	// Webhooks invokes the gateway webhook endpoints.
-	Webhooks contracts.WebhookClient
+	// Webhooks invokes the gateway webhook endpoints mode-agnostically.
+	Webhooks contracts.WebhookInvoker
 	// Listings reads and enlists marketplace listings.
 	Listings contracts.ListingDirectory
 	// ResolveProvider maps a provider alias to the providing party id.

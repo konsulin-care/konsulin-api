@@ -301,13 +301,15 @@ type notifyProviderAsyncInput struct {
 // notification is enqueued on; it is served by the automation party.
 const notifyProviderListingName = "notify-provider"
 
-// notifyProviderAsync enqueues the practitioner payment notification through
-// the usecase's gateway WebhookClient onto the automation party's
+// notifyProviderAsync invokes the practitioner payment notification through
+// the usecase's gateway WebhookInvoker onto the automation party's
 // notify-provider listing (best effort): the payload carries the existing
 // practitioner/payment fields and user_ref stays empty because the listing is
 // party-scoped. It never POSTs to /hook/notify-provider anymore. When the
 // gateway is disabled or APP_AUTOMATION_PARTY_ID is empty the notification is
-// skipped with a log and no error surfaces to the caller.
+// skipped with a log and no error surfaces to the caller. An async outcome or
+// a 2xx sync outcome counts as delivered; an invoke error or a non-2xx sync
+// outcome is logged without failing the payment flow.
 func (uc *paymentUsecase) notifyProviderAsync(
 	ctx context.Context,
 	input notifyProviderAsyncInput,
@@ -355,11 +357,42 @@ func (uc *paymentUsecase) notifyProviderAsync(
 		return
 	}
 
-	if err := uc.Gateway.Webhooks.Enqueue(ctx, automationParty, notifyProviderListingName, "", payloadBytes); err != nil {
+	result, err := uc.Gateway.Webhooks.Invoke(ctx, automationParty, notifyProviderListingName, "", payloadBytes)
+	if err != nil {
 		uc.Log.Error("notifyProviderAsync enqueue failed",
 			zap.String("service", notifyProviderListingName),
 			zap.String("automationParty", automationParty),
 			zap.Error(err),
+		)
+		return
+	}
+	if result == nil {
+		uc.Log.Error("notifyProviderAsync enqueue failed",
+			zap.String("service", notifyProviderListingName),
+			zap.String("automationParty", automationParty),
+			zap.Error(errors.New("nil invoke result")),
+		)
+		return
+	}
+	switch result.Mode {
+	case "async":
+		// Accepted by the gateway outbox; delivery is asynchronous.
+	case "sync":
+		if result.Status < 200 || result.Status > 299 {
+			uc.Log.Error("notifyProviderAsync enqueue failed",
+				zap.String("service", notifyProviderListingName),
+				zap.String("automationParty", automationParty),
+				zap.Int("status", result.Status),
+				zap.Error(&contracts.ProviderStatusError{Status: result.Status}),
+			)
+			return
+		}
+	default:
+		uc.Log.Error("notifyProviderAsync enqueue failed",
+			zap.String("service", notifyProviderListingName),
+			zap.String("automationParty", automationParty),
+			zap.String("mode", result.Mode),
+			zap.Error(contracts.ErrUnexpectedInvokeMode),
 		)
 		return
 	}
