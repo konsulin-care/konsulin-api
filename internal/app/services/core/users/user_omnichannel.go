@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
+	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
 	"github.com/konsulin-care/konsulin-api/internal/app/services/core/federation"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/utils"
 
@@ -91,12 +93,14 @@ func marshalOmnichannelBody(input callWebhookSvcKonsulinOmnichannelInput) ([]byt
 	return json.Marshal(body)
 }
 
-// callGatewayOmnichannel performs the T42A gateway profile sync: it invokes
-// the automation party's modify-profile listing through the gateway
-// WebhookClient (data = the existing body, user_ref = the user's peppered
-// hash) and parses the chatwoot reply. It is skipped with a log and no error
-// when the gateway is disabled or APP_AUTOMATION_PARTY_ID is empty — no
-// legacy path runs in that case either.
+// callGatewayOmnichannel performs the gateway profile sync: it invokes
+// the automation party's modify-profile listing through the mode-agnostic
+// WebhookInvoker (data = the existing body, user_ref = the user's peppered
+// hash). For a sync outcome it opens the reply via OpenReply and parses the
+// chatwoot reply; an async outcome returns an error wrapping
+// contracts.ErrUnexpectedInvokeMode so the fallback logs and skips. It is
+// skipped with a log and no error when the gateway is disabled or
+// APP_AUTOMATION_PARTY_ID is empty — no legacy path runs in that case either.
 // Parameters: ctx bounds the sync; input carries email, username and phone.
 // Returns the parsed chatwoot output, or the zero output with nil when the
 // sync is skipped. Never panics.
@@ -120,11 +124,25 @@ func (uc *userUsecase) callGatewayOmnichannel(ctx context.Context, input callWeb
 		return callWebhookSvcKonsulinOmnichannelOutput{}, err
 	}
 
-	reply, err := uc.GatewayWebhooks.Sync(ctx, automation, gatewayOmnichannelListing, userRef, bodyBytes)
+	res, err := uc.GatewayWebhooks.Invoke(ctx, automation, gatewayOmnichannelListing, userRef, bodyBytes)
 	if err != nil {
 		return callWebhookSvcKonsulinOmnichannelOutput{}, err
 	}
-	return parseOmnichannelResponse(reply)
+	if res == nil {
+		return callWebhookSvcKonsulinOmnichannelOutput{}, fmt.Errorf("gateway: invoke %s: %w", gatewayOmnichannelListing, contracts.ErrUnexpectedInvokeMode)
+	}
+	switch res.Mode {
+	case "sync":
+		reply, err := uc.GatewayWebhooks.OpenReply(ctx, automation, gatewayOmnichannelListing, res)
+		if err != nil {
+			return callWebhookSvcKonsulinOmnichannelOutput{}, err
+		}
+		return parseOmnichannelResponse(reply)
+	case "async":
+		return callWebhookSvcKonsulinOmnichannelOutput{}, fmt.Errorf("gateway: invoke %s async outcome webhook_id=%s: %w", gatewayOmnichannelListing, res.WebhookID, contracts.ErrUnexpectedInvokeMode)
+	default:
+		return callWebhookSvcKonsulinOmnichannelOutput{}, fmt.Errorf("gateway: invoke %s mode %q: %w", gatewayOmnichannelListing, res.Mode, contracts.ErrUnexpectedInvokeMode)
+	}
 }
 
 // parseOmnichannelResponse parses the raw response body from the omnichannel webhook

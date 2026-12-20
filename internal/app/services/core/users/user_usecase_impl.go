@@ -23,10 +23,10 @@ const logPrefix = "userUsecase."
 const gatewayOmnichannelListing = "modify-profile"
 
 // GatewayWebhookClient is the gateway surface the omnichannel profile sync
-// needs: the webhook routes (contracts.WebhookClient) plus the adapter's
-// enabled status. The gateway driver's *gateway.Client implements it.
+// needs: the mode-agnostic webhook invoker (contracts.WebhookInvoker) plus the
+// adapter's enabled status. The gateway driver's *gateway.Client implements it.
 type GatewayWebhookClient interface {
-	contracts.WebhookClient
+	contracts.WebhookInvoker
 	// Enabled reports whether the gateway adapter is configured (a
 	// non-empty APP_GATEWAY_URL).
 	Enabled() bool
