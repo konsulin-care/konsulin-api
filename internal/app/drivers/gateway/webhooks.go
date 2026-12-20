@@ -11,17 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/utils"
 
 	"github.com/konsulin-care/gateway-sdk-go/envelope"
 	"github.com/konsulin-care/gateway-sdk-go/wire"
 )
-
-// webhookGuard proves at compile time that the adapter satisfies
-// contracts.WebhookClient — the interface and the implementation must land
-// together so the package compiles at every commit.
-var _ contracts.WebhookClient = (*Client)(nil)
 
 // webhookKeyTTL is how long the SDK EncKeyResolver serves one resolved
 // recipient use:enc key before refetching GET /v1/parties/{id}/jwks.
@@ -117,94 +111,10 @@ func isJOSEContentType(ct string) bool {
 	return mt == wire.ContentTypeJOSE || strings.HasPrefix(mt, "application/jose+")
 }
 
-// Enqueue queues one async invocation at POST /v1/webhooks through the SDK
-// webhook route, party-signed and idempotent (one Idempotency-Key per
-// logical create). The payload is sealed first: the body carries to,
-// service, user_ref and payload — the compact JWE as a JSON string bound
-// from the adapter's party, to the recipient and to the service. A disabled
-// adapter reports contracts.ErrGatewayNotConfigured and a recipient
-// without a use:enc key fails before any webhook request is sent.
-// Implements contracts.WebhookClient.
-// Parameters: ctx bounds the call, to the recipient party, service the
-// listing name, userRef the peppered end-user hash, data the plaintext
-// payload to seal.
-// Returns: nil once the gateway accepts the enqueue, or the error to render
-// through MapError. Never panics.
-func (c *Client) Enqueue(ctx context.Context, to, service, userRef string, data []byte) error {
-	if !c.enabled {
-		return contracts.ErrGatewayNotConfigured
-	}
-	compact, err := c.sealWebhook(ctx, to, service, data)
-	if err != nil {
-		return fmt.Errorf("gateway: enqueue webhook: %w", err)
-	}
-	body, err := webhookBody(to, service, userRef, compact)
-	if err != nil {
-		return fmt.Errorf("gateway: enqueue webhook: %w", err)
-	}
-	if _, err := c.do(ctx, http.MethodPost, "/v1/webhooks", body, true, ""); err != nil {
-		return fmt.Errorf("gateway: enqueue webhook: %w", err)
-	}
-	return nil
-}
-
-// Sync forwards one invocation inline at POST /v1/webhooks/sync through the
-// SDK webhook route, party-signed and idempotent, then opens the reply: the
-// request body is the same sealed payload as Enqueue, and an
-// application/jose reply is opened with envelope.OpenBound under the
-// swapped expectations — from the recipient party, to the adapter's own
-// party, service unchanged — using APP_PARTY_ENC_PRIVATE_KEY. Everything
-// else fails closed: a disabled adapter, a missing or unparseable
-// APP_PARTY_ENC_PRIVATE_KEY, a recipient without a use:enc key, a
-// non-jose content type, or an envelope that does not match the
-// expectations. Implements contracts.WebhookClient.
-// Parameters: ctx bounds the call, to the recipient party, service the
-// listing name, userRef the peppered end-user hash, data the plaintext
-// payload to seal.
-// Returns: the opened reply data and nil, or nil and the error to render
-// through MapError. Never panics; plaintext lives in the returned buffer
-// only.
-func (c *Client) Sync(ctx context.Context, to, service, userRef string, data []byte) ([]byte, error) {
-	if !c.enabled {
-		return nil, contracts.ErrGatewayNotConfigured
-	}
-	ownKey, err := ownEncPrivateKey()
-	if err != nil {
-		return nil, fmt.Errorf("gateway: sync webhook: %w", err)
-	}
-	compact, err := c.sealWebhook(ctx, to, service, data)
-	if err != nil {
-		return nil, fmt.Errorf("gateway: sync webhook: %w", err)
-	}
-	body, err := webhookBody(to, service, userRef, compact)
-	if err != nil {
-		return nil, fmt.Errorf("gateway: sync webhook: %w", err)
-	}
-	resp, err := c.do(ctx, http.MethodPost, "/v1/webhooks/sync", body, true, "")
-	if err != nil {
-		return nil, fmt.Errorf("gateway: sync webhook: %w", err)
-	}
-	var out wire.SyncWebhookResponse
-	if err := json.Unmarshal(resp.Body, &out); err != nil {
-		return nil, fmt.Errorf("gateway: sync webhook: reply decode: %w", err)
-	}
-	if !isJOSEContentType(out.ContentType) {
-		return nil, fmt.Errorf("gateway: sync webhook: reply content type %q is not %s",
-			out.ContentType, wire.ContentTypeJOSE)
-	}
-	opened, err := envelope.OpenBound(ctx, out.Body, ownKey, envelope.Expectations{
-		From: to, To: c.partyID, Service: service,
-	}, nil, time.Now)
-	if err != nil {
-		return nil, fmt.Errorf("gateway: sync webhook: open reply: %w", err)
-	}
-	return opened, nil
-}
-
 // Status reads one enqueued invocation's delivery state at GET
 // /v1/webhooks/{id}/status — a read, so it sends no Idempotency-Key. A
 // disabled adapter reports contracts.ErrGatewayNotConfigured before any
-// I/O. Implements contracts.WebhookClient.
+// I/O.
 // Parameters: ctx bounds the call, id the enqueued webhook id.
 // Returns: the gateway's state ("pending", "delivered" or "failed"), plus
 // the error to render through MapError. Never panics.

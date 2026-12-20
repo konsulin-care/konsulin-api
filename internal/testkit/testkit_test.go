@@ -81,50 +81,6 @@ func TestSessionReaderAnonymous(t *testing.T) {
 	}
 }
 
-// TestWebhookClientRecordsAndToggles asserts that the fake gateway webhook
-// client records Enqueue and Sync calls and honours its Enabled toggle and
-// configured errors.
-func TestWebhookClientRecordsAndToggles(t *testing.T) {
-	t.Parallel()
-
-	client := testkit.NewWebhookClient()
-	assert.True(t, client.Enabled(), "a new fake webhook client is enabled")
-
-	ctx := context.Background()
-	require.NoError(t, client.Enqueue(ctx, "party-b", "clinic", "user-hash", []byte(`{"a":1}`)))
-	client.SetSyncResult([]byte(`{"ok":true}`), nil)
-	reply, err := client.Sync(ctx, "party-c", "lab", "", []byte(`{"b":2}`))
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"ok":true}`, string(reply))
-
-	calls := client.Calls()
-	require.Len(t, calls, 2)
-	assert.Equal(t, testkit.WebhookCall{
-		Kind: testkit.WebhookEnqueue, To: "party-b", Service: "clinic",
-		UserRef: "user-hash", Data: []byte(`{"a":1}`),
-	}, calls[0])
-	assert.Equal(t, testkit.WebhookCall{
-		Kind: testkit.WebhookSync, To: "party-c", Service: "lab",
-		UserRef: "", Data: []byte(`{"b":2}`),
-	}, calls[1])
-	assert.Len(t, client.CallsOfKind(testkit.WebhookSync), 1)
-
-	boom := errors.New("boom")
-	client.SetEnqueueError(boom)
-	assert.ErrorIs(t, client.Enqueue(ctx, "party-b", "clinic", "", nil), boom)
-	client.SetSyncResult(nil, boom)
-	_, err = client.Sync(ctx, "party-b", "clinic", "", nil)
-	assert.ErrorIs(t, err, boom)
-	assert.Len(t, client.Calls(), 4, "failing calls are still recorded")
-
-	client.SetEnabled(false)
-	assert.False(t, client.Enabled())
-	assert.ErrorIs(t, client.Enqueue(ctx, "party-b", "clinic", "", nil), contracts.ErrGatewayNotConfigured)
-	_, err = client.Sync(ctx, "party-b", "clinic", "", nil)
-	assert.ErrorIs(t, err, contracts.ErrGatewayNotConfigured)
-	assert.Len(t, client.Calls(), 4, "a disabled client records nothing")
-}
-
 // TestWebhookClientInvoke asserts that the fake gateway webhook client
 // Invoke resolves modes per service or from the scripted reply, records the
 // matching call and fails closed when disabled.
@@ -190,7 +146,9 @@ func TestWebhookClientInvoke(t *testing.T) {
 	t.Run("disabled records nothing", func(t *testing.T) {
 		t.Parallel()
 		client := testkit.NewWebhookClient()
+		assert.True(t, client.Enabled(), "a new fake webhook client is enabled")
 		client.SetEnabled(false)
+		assert.False(t, client.Enabled())
 		res, err := client.Invoke(ctx, "party-b", "clinic", "", nil)
 		assert.ErrorIs(t, err, contracts.ErrGatewayNotConfigured)
 		assert.Nil(t, res)

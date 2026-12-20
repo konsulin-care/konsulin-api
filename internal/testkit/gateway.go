@@ -33,11 +33,11 @@ type WebhookCall struct {
 	Data []byte
 }
 
-// WebhookClient is a recording contracts.WebhookClient and
-// contracts.WebhookInvoker. It seals nothing and contacts no gateway: it
-// records every call and returns the configured replies. A disabled client
-// reports contracts.ErrGatewayNotConfigured before any work, mirroring the
-// real adapter.
+// WebhookClient is a recording contracts.WebhookInvoker. It seals
+// nothing and contacts no gateway: it records every call and returns the
+// configured replies. A disabled client reports
+// contracts.ErrGatewayNotConfigured before any work, mirroring the real
+// adapter.
 type WebhookClient struct {
 	mu sync.Mutex
 
@@ -104,42 +104,6 @@ func (c *WebhookClient) SetServiceMode(service, mode string) {
 		c.modes = make(map[string]string)
 	}
 	c.modes[service] = mode
-}
-
-// Enqueue records one async invocation. Implements contracts.WebhookClient.
-// Parameters: ctx is ignored, to the recipient party, service the listing
-// name, userRef the peppered end-user hash, data the plaintext payload.
-// Returns: contracts.ErrGatewayNotConfigured when disabled, otherwise the
-// configured enqueue error or nil.
-func (c *WebhookClient) Enqueue(_ context.Context, to, service, userRef string, data []byte) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.enabled {
-		return contracts.ErrGatewayNotConfigured
-	}
-	c.calls = append(c.calls, WebhookCall{
-		Kind: WebhookEnqueue, To: to, Service: service,
-		UserRef: userRef, Data: append([]byte(nil), data...),
-	})
-	return c.enqueueErr
-}
-
-// Sync records one inline invocation. Implements contracts.WebhookClient.
-// Parameters: ctx is ignored, to the recipient party, service the listing
-// name, userRef the peppered end-user hash, data the plaintext payload.
-// Returns: contracts.ErrGatewayNotConfigured when disabled, otherwise the
-// configured reply and sync error.
-func (c *WebhookClient) Sync(_ context.Context, to, service, userRef string, data []byte) ([]byte, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.enabled {
-		return nil, contracts.ErrGatewayNotConfigured
-	}
-	c.calls = append(c.calls, WebhookCall{
-		Kind: WebhookSync, To: to, Service: service,
-		UserRef: userRef, Data: append([]byte(nil), data...),
-	})
-	return append([]byte(nil), c.syncReply...), c.syncErr
 }
 
 // Invoke records one mode-agnostic invocation and returns the configured
@@ -222,8 +186,7 @@ func (c *WebhookClient) SetStatusResult(state string, err error) {
 	c.statusErr = err
 }
 
-// Status reports the configured delivery state. Implements
-// contracts.WebhookClient.
+// Status reports the configured delivery state.
 // Parameters: ctx is ignored, id the enqueued webhook id.
 // Returns: contracts.ErrGatewayNotConfigured when disabled, otherwise the
 // configured state and status error.
@@ -314,7 +277,6 @@ func EnrolledGateway() GatewayStatus {
 
 // Compile-time proof that the fakes satisfy the contracts seams.
 var (
-	_ contracts.WebhookClient  = (*WebhookClient)(nil)
 	_ contracts.WebhookInvoker = (*WebhookClient)(nil)
 	_ contracts.GatewayStatus  = GatewayStatus{}
 )

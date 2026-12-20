@@ -9,13 +9,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/konsulin-care/konsulin-api/internal/app/config"
 
-	"github.com/konsulin-care/gateway-sdk-go/envelope"
 	"github.com/konsulin-care/gateway-sdk-go/gatewaytest"
-	"github.com/konsulin-care/gateway-sdk-go/wire"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -101,7 +98,7 @@ func webhookRequest(recorded []gatewaytest.RecordedRequest, path string) (gatewa
 	return gatewaytest.RecordedRequest{}, false
 }
 
-// webhookBody decodes one recorded webhook POST body.
+// decodeWebhookBody decodes one recorded webhook POST body.
 // Parameters: t is the test harness, raw the request body.
 // Returns: to, service, user_ref and the payload member (must be a JSON
 // string).
@@ -118,129 +115,22 @@ func decodeWebhookBody(t *testing.T, raw []byte) (to, service, userRef, payload 
 	return body.To, body.Service, body.UserRef, body.Payload
 }
 
-// TestEnqueueSendsSealedPayloadRecipientOpensBound covers T29 assertion 1:
-// Enqueue posts to, service, user_ref and a payload string that the
-// recipient opens with OpenBound into the original data, bound from, to
-// and service.
-// Parameters: t is the test harness.
-// Returns: nothing; fails on any deviation.
-func TestEnqueueSendsSealedPayloadRecipientOpensBound(t *testing.T) {
-	gw := gatewaytest.NewGateway()
-	t.Cleanup(gw.Close)
-	recipient, jwks := newRecipientJWKS(t)
-	scriptRecipientJWKS(t, gw, jwks)
-	c := newWebhookTestAdapter(t, gw.URL())
-
-	data := []byte(`{"link":"https://app.example/ml?token=abc"}`)
-	require.NoError(t, c.Enqueue(context.Background(),
-		webhookProviderParty, webhookService, webhookUserRef, data),
-		"the fake gateway's enqueue must be accepted")
-
-	rec, ok := webhookRequest(gw.Recorded(), "/v1/webhooks")
-	require.True(t, ok, "Enqueue must POST /v1/webhooks")
-	require.NotEmpty(t, rec.IdempotencyKey,
-		"a logical create must carry an Idempotency-Key")
-
-	to, service, userRef, payload := decodeWebhookBody(t, rec.Body)
-	assert.Equal(t, webhookProviderParty, to, "must send to")
-	assert.Equal(t, webhookService, service, "must send service")
-	assert.Equal(t, webhookUserRef, userRef, "must send user_ref")
-	require.NotEmpty(t, payload, "must send a payload string")
-
-	opened, err := envelope.OpenBound(context.Background(), payload, recipient,
-		envelope.Expectations{
-			From: webhookTestParty, To: webhookProviderParty, Service: webhookService,
-		}, nil, time.Now)
-	require.NoError(t, err, "the recipient must open the payload with OpenBound")
-	assert.Equal(t, data, opened, "opened data must equal the original data")
-}
-
-// TestSyncReturnsOpenedJoseReply covers T29 assertion 2: Sync returns the
-// opened data of a sealed application/jose reply.
-// Parameters: t is the test harness.
-// Returns: nothing; fails on any deviation.
-func TestSyncReturnsOpenedJoseReply(t *testing.T) {
-	gw := gatewaytest.NewGateway()
-	t.Cleanup(gw.Close)
-	_, jwks := newRecipientJWKS(t)
-	scriptRecipientJWKS(t, gw, jwks)
-
-	// The adapter's own enc key opens the provider's sealed reply.
-	own, err := ecdh.X25519().GenerateKey(rand.Reader)
-	require.NoError(t, err)
-	t.Setenv("APP_PARTY_ENC_PRIVATE_KEY",
-		base64.StdEncoding.EncodeToString(own.Bytes()))
-
-	reply := []byte(`{"status":"ok","token":"xyz"}`)
-	sealed, err := envelope.SealBound(reply, "provider-enc-kid", own.PublicKey(),
-		envelope.Binding{
-			From: webhookProviderParty, To: webhookTestParty, Service: webhookService,
-		})
-	require.NoError(t, err)
-	gw.Script(http.MethodPost, "/v1/webhooks/sync", gatewaytest.ScriptStep{
-		Status: http.StatusOK,
-		Body: mustJSON(t, wire.SyncWebhookResponse{
-			StatusCode: 200, Body: sealed, ContentType: wire.ContentTypeJOSE,
-			WebhookID: "01JAV3Q6R7K9X2M4N8P0Q1S5T7",
-		}),
-	})
-
-	c := newWebhookTestAdapter(t, gw.URL())
-	data := []byte(`{"query":"cohort-a"}`)
-	got, err := c.Sync(context.Background(),
-		webhookProviderParty, webhookService, webhookUserRef, data)
-	require.NoError(t, err, "the sealed reply must open")
-	assert.Equal(t, reply, got, "must return the opened reply data")
-
-	rec, ok := webhookRequest(gw.Recorded(), "/v1/webhooks/sync")
-	require.True(t, ok, "Sync must POST /v1/webhooks/sync")
-	to, service, userRef, payload := decodeWebhookBody(t, rec.Body)
-	assert.Equal(t, webhookProviderParty, to, "must send to")
-	assert.Equal(t, webhookService, service, "must send service")
-	assert.Equal(t, webhookUserRef, userRef, "must send user_ref")
-	require.NotEmpty(t, payload, "must send a payload string")
-}
-
 // TestRecipientWithoutEncKeyFailsBeforeRequest covers T29 assertion 3: a
 // recipient whose JWKS carries no use:enc key fails before any webhook
-// request is sent — both for Enqueue and Sync.
+// request is sent.
 // Parameters: t is the test harness.
 // Returns: nothing; fails on any deviation.
 func TestRecipientWithoutEncKeyFailsBeforeRequest(t *testing.T) {
 	// The canned party JWKS serves an EdDSA sig key only: no use:enc key.
-	assertNoWebhookRequest := func(t *testing.T, gw *gatewaytest.Gateway) {
-		t.Helper()
-		for _, rec := range gw.Recorded() {
-			assert.NotEqual(t, "/v1/webhooks", rec.Path,
-				"no enqueue request may be sent")
-			assert.NotEqual(t, "/v1/webhooks/sync", rec.Path,
-				"no sync request may be sent")
-		}
+	gw := gatewaytest.NewGateway()
+	t.Cleanup(gw.Close)
+	c := newWebhookTestAdapter(t, gw.URL())
+
+	_, err := c.Invoke(context.Background(),
+		webhookProviderParty, webhookService, webhookUserRef, []byte(`{}`))
+	require.Error(t, err, "a recipient without a use:enc key must fail")
+	for _, rec := range gw.Recorded() {
+		assert.NotEqual(t, "/v1/webhooks", rec.Path,
+			"no webhook request may be sent")
 	}
-
-	t.Run("enqueue", func(t *testing.T) {
-		gw := gatewaytest.NewGateway()
-		t.Cleanup(gw.Close)
-		c := newWebhookTestAdapter(t, gw.URL())
-
-		err := c.Enqueue(context.Background(),
-			webhookProviderParty, webhookService, webhookUserRef, []byte(`{}`))
-		require.Error(t, err, "a recipient without a use:enc key must fail")
-		assertNoWebhookRequest(t, gw)
-	})
-
-	t.Run("sync", func(t *testing.T) {
-		gw := gatewaytest.NewGateway()
-		t.Cleanup(gw.Close)
-		own, err := ecdh.X25519().GenerateKey(rand.Reader)
-		require.NoError(t, err)
-		t.Setenv("APP_PARTY_ENC_PRIVATE_KEY",
-			base64.StdEncoding.EncodeToString(own.Bytes()))
-		c := newWebhookTestAdapter(t, gw.URL())
-
-		_, err = c.Sync(context.Background(),
-			webhookProviderParty, webhookService, webhookUserRef, []byte(`{}`))
-		require.Error(t, err, "a recipient without a use:enc key must fail")
-		assertNoWebhookRequest(t, gw)
-	})
 }
