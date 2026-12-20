@@ -21,6 +21,11 @@ import (
 // invocation receipt is marked with when its result arrives.
 const requestStatusCompleted = "completed"
 
+// ErrResultReceiptNotFound reports that a service-result event named a
+// webhook id no invocation receipt matches. The gateway retries on it
+// (503 at the controller) until the receipt appears or attempts exhaust.
+var ErrResultReceiptNotFound = errors.New("results: service result receipt not found")
+
 // RequestResult is the owner-visible view of one invocation request: its
 // status and the stored result.
 type RequestResult struct {
@@ -71,8 +76,9 @@ func NewResultUsecase(client contracts.ServiceRequestFhirClient, gw *config.AppG
 // opens the sealed result with the party's use:enc key
 // (APP_PARTY_ENC_PRIVATE_KEY) and appends the opened bytes as a note,
 // marking the request completed while stamping the webhook id identifier
-// back onto it. An unknown webhook id is acknowledged with nil and no
-// write; a failed open or write returns the error so the federation
+// back onto it. An unknown webhook id returns ErrResultReceiptNotFound and
+// writes nothing, so the federation controller answers 503 and the gateway
+// retries; a failed open or write returns the error so the federation
 // controller answers 500 for a retry.
 //
 // Parameters:
@@ -80,8 +86,8 @@ func NewResultUsecase(client contracts.ServiceRequestFhirClient, gw *config.AppG
 //   - webhookID is the event's verified webhook_id claim.
 //   - sealed is the exact event body: the compact JWE carrying the result.
 //
-// Returns: nil when the result was stored or the webhook id is unknown, or
-// the open/write error. Never panics.
+// Returns: nil when the result was stored, ErrResultReceiptNotFound when
+// the webhook id is unknown, or the open/write error. Never panics.
 func (u *ResultUsecase) HandleServiceResultEvent(ctx context.Context, webhookID string, sealed []byte) error {
 	if u == nil || u.fhir == nil {
 		return errors.New("results: no service request client configured")
@@ -91,11 +97,11 @@ func (u *ResultUsecase) HandleServiceResultEvent(ctx context.Context, webhookID 
 		return err
 	}
 	if found == nil {
-		// Unknown webhook id: acknowledge without writing, so the gateway
-		// does not retry a result this backend never asked for.
-		u.log.Info("results: service-result for unknown webhook id acknowledged",
+		// Unknown webhook id: fail so the controller answers 503 and the
+		// gateway retries until the receipt appears or attempts exhaust.
+		u.log.Info("results: service-result for unknown webhook id",
 			zap.String("webhook_id", webhookID))
-		return nil
+		return ErrResultReceiptNotFound
 	}
 	opened, err := u.openResult(sealed)
 	if err != nil {

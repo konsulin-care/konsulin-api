@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/konsulin-care/konsulin-api/internal/app/drivers/gateway"
+	"github.com/konsulin-care/konsulin-api/internal/app/services/core/services"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/go-chi/chi/v5"
@@ -248,6 +249,31 @@ func TestHandleEventUnknownPurposeAcknowledgedAndHandlerErrorFailed(t *testing.T
 		assert.Equal(t, 1, dispatched,
 			"a registered purpose must dispatch exactly once")
 	})
+}
+
+// TestHandleEventPendingReceiptAnswers503 covers the pending-receipt path:
+// a handler returning services.ErrResultReceiptNotFound is answered 503 with
+// the FEDERATION_EVENT_PENDING code so the gateway retries on its schedule.
+//
+// Parameters: t is the test harness.
+// Returns: nothing; fails on any deviation.
+func TestHandleEventPendingReceiptAnswers503(t *testing.T) {
+	minter, mw := newEventTestEnv(t)
+	ctrl := NewFederationController(zap.NewNop())
+	ctrl.RegisterEventHandler(PurposeServiceResult, func(_ *http.Request) error {
+		return services.ErrResultReceiptNotFound
+	})
+	h := mw(http.HandlerFunc(ctrl.HandleEvent))
+
+	body := []byte(`{"event":"result.ready"}`)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, newEventRequest(
+		mintEvent(t, minter, PurposeServiceResult, "wh-pending-1", body), body))
+
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code,
+		"a pending service-result receipt must be answered 503 so the gateway retries")
+	assert.Contains(t, rec.Body.String(), "FEDERATION_EVENT_PENDING",
+		"the 503 body must carry the FEDERATION_EVENT_PENDING code")
 }
 
 // TestHandleDeliveryServiceClaimMismatchRejected covers assertion 1: a

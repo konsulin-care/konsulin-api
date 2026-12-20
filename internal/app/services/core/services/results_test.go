@@ -153,10 +153,10 @@ func TestGetRequestOwnerOnly(t *testing.T) {
 	assert.Equal(t, constvars.StatusNotFound, ce.StatusCode, "another caller must get not found")
 }
 
-// TestServiceResultEventUnknownWebhookIDAcknowledgedWithoutWrite covers
-// assertion 3: a result for an unknown webhook id is acknowledged without
-// any write to the FHIR store.
-func TestServiceResultEventUnknownWebhookIDAcknowledgedWithoutWrite(t *testing.T) {
+// TestServiceResultEventUnknownWebhookIDReturnsNotFoundWithoutWrite covers
+// assertion 3: a result for an unknown webhook id returns the exported
+// not-found sentinel without any write to the FHIR store.
+func TestServiceResultEventUnknownWebhookIDReturnsNotFoundWithoutWrite(t *testing.T) {
 	fhir := &resultFhir{stored: []fhir_dto.GetServiceRequestOutput{seededReceipt("wh-known")}}
 	uc, key := newResultTestUsecase(t, fhir)
 
@@ -164,8 +164,10 @@ func TestServiceResultEventUnknownWebhookIDAcknowledgedWithoutWrite(t *testing.T
 	sealed, err := envelope.Seal(payload, "result-kid", key.PublicKey())
 	require.NoError(t, err, "the test payload must seal")
 
-	require.NoError(t, uc.HandleServiceResultEvent(context.Background(), "wh-missing", []byte(sealed)),
-		"an unknown webhook id must be acknowledged")
+	err = uc.HandleServiceResultEvent(context.Background(), "wh-missing", []byte(sealed))
+	require.Error(t, err, "an unknown webhook id must fail so the gateway retries")
+	assert.ErrorIs(t, err, ErrResultReceiptNotFound,
+		"an unknown webhook id must return ErrResultReceiptNotFound")
 	assert.Empty(t, fhir.updates, "an unknown webhook id must not write")
 	assert.Zero(t, fhir.creates, "an unknown webhook id must not create")
 }

@@ -1,10 +1,12 @@
 package controllers
 
 import (
+	"errors"
 	"net/http"
 	"sync"
 
 	"github.com/konsulin-care/konsulin-api/internal/app/drivers/gateway"
+	"github.com/konsulin-care/konsulin-api/internal/app/services/core/services"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/exceptions"
 	"github.com/konsulin-care/konsulin-api/internal/pkg/utils"
@@ -143,7 +145,9 @@ func (c *FederationController) RegisterDeliveryWriterHandler(listing string, han
 // answers 200 on success. A purpose with no registered handler is
 // acknowledged 200 and logged (the gateway treats non-429 4xx/5xx as
 // terminal, so an unhandled purpose must not retry forever). A handler
-// error answers 500 so the gateway retries the event.
+// returning services.ErrResultReceiptNotFound answers 503
+// FEDERATION_EVENT_PENDING so the gateway retries; every other handler
+// error answers 500 FEDERATION_EVENT_FAILED so the gateway retries too.
 //
 // Parameters: w is the response writer; r is the verified inbound event
 // request.
@@ -163,6 +167,16 @@ func (c *FederationController) HandleEvent(w http.ResponseWriter, r *http.Reques
 	}
 
 	if err := handler(r); err != nil {
+		if errors.Is(err, services.ErrResultReceiptNotFound) {
+			c.Log.Warn("federation: event handler receipt pending, answering 503 for retry",
+				zap.String("purpose", purpose),
+				zap.Error(err))
+			utils.BuildErrorResponse(c.Log, w, exceptions.BuildNewCustomError(err,
+				constvars.StatusServiceUnavailable,
+				"federation event pending",
+				"FEDERATION_EVENT_PENDING"))
+			return
+		}
 		c.Log.Error("federation: event handler failed, answering 500 for retry",
 			zap.String("purpose", purpose),
 			zap.Error(err))
