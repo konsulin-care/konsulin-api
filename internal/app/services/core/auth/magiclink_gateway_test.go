@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/konsulin-care/konsulin-api/internal/app/config"
@@ -12,8 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// gatewayEnqueueCall records one Enqueue invocation on the fake client.
-type gatewayEnqueueCall struct {
+// gatewayInvokeCall records one Invoke invocation on the fake client.
+type gatewayInvokeCall struct {
 	to      string
 	service string
 	userRef string
@@ -21,40 +22,36 @@ type gatewayEnqueueCall struct {
 }
 
 // fakeGatewayWebhookClient is an in-memory GatewayWebhookClient: it records
-// Enqueue calls and reports the enabled flag it was built with.
+// Invoke calls and reports the configured result, error and enabled flag.
 type fakeGatewayWebhookClient struct {
 	enabled bool
-	calls   []gatewayEnqueueCall
+	calls   []gatewayInvokeCall
+	result  *contracts.InvokeResult
 	err     error
 }
 
-// Enqueue records the call and returns the configured error.
-func (f *fakeGatewayWebhookClient) Enqueue(_ context.Context, to, service, userRef string, data []byte) error {
-	f.calls = append(f.calls, gatewayEnqueueCall{
+// Invoke records the call and returns the configured result and error.
+func (f *fakeGatewayWebhookClient) Invoke(_ context.Context, to, service, userRef string, data []byte) (*contracts.InvokeResult, error) {
+	f.calls = append(f.calls, gatewayInvokeCall{
 		to:      to,
 		service: service,
 		userRef: userRef,
 		payload: append([]byte(nil), data...),
 	})
-	return f.err
+	return f.result, f.err
 }
 
-// Sync is unused by the sender; it satisfies contracts.WebhookClient.
-func (f *fakeGatewayWebhookClient) Sync(context.Context, string, string, string, []byte) ([]byte, error) {
+// OpenReply is unused by the sender; it satisfies contracts.WebhookInvoker.
+func (f *fakeGatewayWebhookClient) OpenReply(context.Context, string, string, *contracts.InvokeResult) ([]byte, error) {
 	return nil, nil
-}
-
-// Status is unused by the sender; it satisfies contracts.WebhookClient.
-func (f *fakeGatewayWebhookClient) Status(context.Context, string) (string, error) {
-	return "", nil
 }
 
 // Enabled reports the configured gateway state.
 func (f *fakeGatewayWebhookClient) Enabled() bool { return f.enabled }
 
 // TestGatewayMagicLinkSender_EnqueuesToAutomationParty verifies the first
-// contract line: SendMagicLink enqueues send-magiclink to the automation
-// party with the link and either the email or the phone number.
+// contract line: SendMagicLink invokes send-magiclink on the automation
+// party with the link, expiry and either the email or the phone number.
 func TestGatewayMagicLinkSender_EnqueuesToAutomationParty(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -88,7 +85,10 @@ func TestGatewayMagicLinkSender_EnqueuesToAutomationParty(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			client := &fakeGatewayWebhookClient{enabled: true}
+			client := &fakeGatewayWebhookClient{
+				enabled: true,
+				result:  &contracts.InvokeResult{Mode: "async", WebhookID: "wh-1"},
+			}
 			sender := NewGatewayMagicLinkSender(client, config.AppGateway{
 				Enabled:           true,
 				AutomationPartyID: "01HZAUTOMATIONPARTY0000000",
@@ -97,15 +97,16 @@ func TestGatewayMagicLinkSender_EnqueuesToAutomationParty(t *testing.T) {
 			err := sender.SendMagicLink(context.Background(), tt.in)
 			require.NoError(t, err)
 
-			require.Len(t, client.calls, 1, "exactly one enqueue expected")
+			require.Len(t, client.calls, 1, "exactly one invoke expected")
 			call := client.calls[0]
-			assert.Equal(t, "01HZAUTOMATIONPARTY0000000", call.to, "enqueue must target the automation party")
-			assert.Equal(t, "send-magiclink", call.service, "enqueue must use the send-magiclink listing")
+			assert.Equal(t, "01HZAUTOMATIONPARTY0000000", call.to, "invoke must target the automation party")
+			assert.Equal(t, "send-magiclink", call.service, "invoke must use the send-magiclink listing")
 			assert.Empty(t, call.userRef, "magiclink listing is party-scoped, user_ref stays empty")
 
 			var payload map[string]any
 			require.NoError(t, json.Unmarshal(call.payload, &payload))
 			assert.Equal(t, tt.in.URL, payload["url"], "payload must carry the link")
+			assert.Equal(t, float64(15), payload["exp"], "payload must carry the 15 minute expiry")
 			assert.Equal(t, tt.wantVal, payload[tt.wantKey], "payload must carry the destination")
 			_, hasOther := payload[tt.otherKey]
 			assert.False(t, hasOther, "payload must not carry both contact fields")
@@ -113,9 +114,62 @@ func TestGatewayMagicLinkSender_EnqueuesToAutomationParty(t *testing.T) {
 	}
 }
 
+// TestGatewayMagicLinkSender_Outcome verifies the second and third contract
+// lines: async outcomes and 2xx sync outcomes return nil, while non-2xx sync
+// outcomes return an error wrapping *contracts.ProviderStatusError.
+func TestGatewayMagicLinkSender_Outcome(t *testing.T) {
+	tests := []struct {
+		name       string
+		result     *contracts.InvokeResult
+		wantStatus int
+		wantErr    bool
+	}{
+		{
+			name:   "async outcome returns nil",
+			result: &contracts.InvokeResult{Mode: "async", WebhookID: "wh-1"},
+		},
+		{
+			name:   "sync 2xx outcome returns nil",
+			result: &contracts.InvokeResult{Mode: "sync", Status: 202},
+		},
+		{
+			name:       "sync non-2xx outcome returns provider status error",
+			result:     &contracts.InvokeResult{Mode: "sync", Status: 500},
+			wantStatus: 500,
+			wantErr:    true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &fakeGatewayWebhookClient{enabled: true, result: tt.result}
+			sender := NewGatewayMagicLinkSender(client, config.AppGateway{
+				Enabled:           true,
+				AutomationPartyID: "01HZAUTOMATIONPARTY0000000",
+			})
+
+			err := sender.SendMagicLink(context.Background(), contracts.SendMagicLinkInput{
+				URL:   "https://app.example/magic?token=abc",
+				Email: "user@example.com",
+			})
+
+			if !tt.wantErr {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			var statusErr *contracts.ProviderStatusError
+			assert.True(t, errors.As(err, &statusErr), "error must wrap *contracts.ProviderStatusError")
+			if statusErr != nil {
+				assert.Equal(t, tt.wantStatus, statusErr.Status)
+			}
+		})
+	}
+}
+
 // TestGatewayMagicLinkSender_UnavailableWhenDisabledOrAutomationUnset
 // verifies the second contract line: SendMagicLink returns
-// contracts.ErrMagicLinkUnavailable (and enqueues nothing) when the gateway
+// contracts.ErrMagicLinkUnavailable (and invokes nothing) when the gateway
 // is disabled or APP_AUTOMATION_PARTY_ID is unset.
 func TestGatewayMagicLinkSender_UnavailableWhenDisabledOrAutomationUnset(t *testing.T) {
 	tests := []struct {
@@ -160,7 +214,7 @@ func TestGatewayMagicLinkSender_UnavailableWhenDisabledOrAutomationUnset(t *test
 
 			require.Error(t, err)
 			assert.ErrorIs(t, err, contracts.ErrMagicLinkUnavailable)
-			assert.Empty(t, tt.client.calls, "no enqueue may happen when delivery is unavailable")
+			assert.Empty(t, tt.client.calls, "no invoke may happen when delivery is unavailable")
 		})
 	}
 }

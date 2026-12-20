@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/konsulin-care/konsulin-api/internal/app/config"
@@ -14,17 +15,21 @@ import (
 // party that carries the magic link to the end user.
 const gatewayMagicLinkListing = "send-magiclink"
 
+// gatewayMagicLinkExpMinutes is the magic-link expiry in minutes carried in
+// the send-magiclink payload, matching the n8n send-magiclink contract.
+const gatewayMagicLinkExpMinutes = 15
+
 // GatewayWebhookClient is the gateway surface the magic-link sender needs:
-// the webhook enqueue route (contracts.WebhookClient) plus the adapter's
-// enabled status. The gateway driver's *gateway.Client implements it.
+// the mode-agnostic webhook invoker (contracts.WebhookInvoker) plus the
+// adapter's enabled status. The gateway driver's *gateway.Client implements it.
 type GatewayWebhookClient interface {
-	contracts.WebhookClient
+	contracts.WebhookInvoker
 	// Enabled reports whether the gateway adapter is configured (a
 	// non-empty APP_GATEWAY_URL).
 	Enabled() bool
 }
 
-// gatewayMagicLinkSender delivers passwordless magic links by enqueueing
+// gatewayMagicLinkSender delivers passwordless magic links by invoking
 // the send-magiclink listing on the automation party through the gateway
 // webhook client. It replaces the old in-process webhook forwarder at
 // bootstrap time.
@@ -45,14 +50,15 @@ func NewGatewayMagicLinkSender(client GatewayWebhookClient, gatewayCfg config.Ap
 	return &gatewayMagicLinkSender{client: client, gateway: gatewayCfg}
 }
 
-// SendMagicLink enqueues the link on the automation party's send-magiclink
-// listing with {url, email} or {url, phoneNumber}. It returns
-// contracts.ErrMagicLinkUnavailable without enqueueing when the gateway is
+// SendMagicLink invokes the link on the automation party's send-magiclink
+// listing with {url, exp, email} or {url, exp, phoneNumber}. It returns
+// contracts.ErrMagicLinkUnavailable without invoking when the gateway is
 // disabled or APP_AUTOMATION_PARTY_ID is unset; the input is validated
-// (URL required, exactly one of email/phone) before any enqueue.
-// Parameters: ctx bounds the enqueue; in carries the link and destination.
-// Returns nil once the gateway accepts the enqueue, or the error. Never
-// panics.
+// (URL required, exactly one of email/phone) before any invocation.
+// Parameters: ctx bounds the invocation; in carries the link and destination.
+// Returns nil once the gateway accepts an async outcome or relays a 2xx sync
+// outcome, or an error wrapping *contracts.ProviderStatusError for a non-2xx
+// sync outcome. Never panics.
 func (s *gatewayMagicLinkSender) SendMagicLink(ctx context.Context, in contracts.SendMagicLinkInput) error {
 	automation := strings.TrimSpace(s.gateway.AutomationPartyID)
 	if s.client == nil || !s.client.Enabled() || automation == "" {
@@ -64,10 +70,12 @@ func (s *gatewayMagicLinkSender) SendMagicLink(ctx context.Context, in contracts
 
 	payload := struct {
 		URL   string `json:"url"`
+		Exp   int    `json:"exp"`
 		Email string `json:"email,omitempty"`
 		Phone string `json:"phoneNumber,omitempty"`
 	}{
 		URL:   strings.TrimSpace(in.URL),
+		Exp:   gatewayMagicLinkExpMinutes,
 		Email: strings.TrimSpace(in.Email),
 		Phone: strings.TrimSpace(in.Phone),
 	}
@@ -75,8 +83,12 @@ func (s *gatewayMagicLinkSender) SendMagicLink(ctx context.Context, in contracts
 	if err != nil {
 		return errors.New("marshal magiclink payload failed")
 	}
-	if err := s.client.Enqueue(ctx, automation, gatewayMagicLinkListing, "", data); err != nil {
+	res, err := s.client.Invoke(ctx, automation, gatewayMagicLinkListing, "", data)
+	if err != nil {
 		return err
+	}
+	if res != nil && res.Mode == "sync" && (res.Status < 200 || res.Status > 299) {
+		return fmt.Errorf("magiclink: provider status: %w", &contracts.ProviderStatusError{Status: res.Status})
 	}
 	return nil
 }
