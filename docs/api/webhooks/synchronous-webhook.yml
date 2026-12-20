@@ -29,7 +29,7 @@ settings:
   maxRedirects: 5
 
 examples:
-  - name: Success
+  - name: Success (sync listing)
     request:
       url: "{{process.env.BASE_URL}}/api/v1/hook/synchronous/my-service"
       method: POST
@@ -45,7 +45,24 @@ examples:
       status: 200
       body:
         type: json
-        data: '{"status":"ok","message":"Forwarded successfully"}'
+        data: '{"success":true,"message":"success","data":{"status":"ok","message":"Forwarded successfully"}}'
+  - name: Success (async listing)
+    request:
+      url: "{{process.env.BASE_URL}}/api/v1/hook/synchronous/my-service"
+      method: POST
+      headers:
+        - name: content-type
+          value: application/json
+        - name: Authorization
+          value: Bearer {{sessionToken}}
+      body:
+        type: json
+        data: '{"event":"patient.created","data":{"patientId":"Patient/123"}}'
+    response:
+      status: 202
+      body:
+        type: json
+        data: '{"success":true,"message":"success","data":{"requestId":"sr_abc123"}}'
   - name: Invalid service name
     request:
       url: "{{process.env.BASE_URL}}/api/v1/hook/synchronous/"
@@ -77,7 +94,7 @@ examples:
         data: '{"success":false,"message":"This endpoint requires the federation gateway. Configure APP_GATEWAY_URL and enroll this party to use it.","status_code":503,"dev_message":"GATEWAY_NOT_CONFIGURED"}'
 
 docs: |
-  Forwards a synchronous webhook request to the upstream service identified by `{serviceName}`.
+  Forwards a webhook request to the upstream service identified by `{serviceName}` through the mode-agnostic invocation path. The listing's provider sets the mode (`sync` or `async`) and the backend follows it: a sync listing answers `200` with the opened upstream reply as `data`, while an async listing answers `202` with the async receipt as `data.requestId` (its result arrives later via the `service-result` callback).
 
   Requires an enrolled federation gateway (`APP_GATEWAY_URL` set and this party
   enrolled). Without a gateway it answers `503` with `dev_message`
@@ -96,7 +113,8 @@ docs: |
   - Configurable per-service rate limit. Returns 429 when exceeded with a `Retry-After` header.
 
   ### Responses
-  - **200 OK**: Upstream service responded successfully. Body varies by upstream service.
+  - **200 OK**: Sync listing; upstream service responded successfully. Body: `{ "success": true, "message": "success", "data": <opened upstream reply> }`.
+  - **202 Accepted**: Async listing; invocation accepted. Body: `{ "success": true, "message": "success", "data": { "requestId": "..." } }`.
   - **400 Bad Request**: Invalid service name (empty, too long, or contains invalid characters). Body: `{ "success": false, "message": "Invalid service name", "status_code": 400 }`.
   - **405 Method Not Allowed**: Non-POST request. Body: `{ "success": false, "message": "Only POST is allowed", "status_code": 405 }`.
   - **429 Too Many Requests**: Rate limit exceeded. Body: `{ "success": false, "message": "Too many requests", "status_code": 429 }`.

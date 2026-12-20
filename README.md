@@ -194,7 +194,7 @@ For detailed role permissions, see [`resources/rbac_policy.csv`](resources/rbac_
 The **Konsulin federation gateway** is a separate, Konsulin-hosted service that connects parties (hospitals, clinics, researchers). It is not the same thing as this backend's own "API gateway" role (auth, RBAC, routing in front of FHIR). This backend can act as a federation party.
 
 ### Standalone vs federation mode
-- **Standalone**: `APP_GATEWAY_URL` is empty. The backend runs on its own and `/federation/*` routes answer `503 GATEWAY_NOT_CONFIGURED`.
+- **Standalone**: `APP_GATEWAY_URL` is empty. The backend runs on its own and `/federation/*` routes answer `503 GATEWAY_NOT_CONFIGURED`. Magic links fall back to SuperTokens' built-in email sender, researcher invites cannot be delivered, Chatwoot sync and provider notifications are skipped, `/hook` and `/services` answer `503`, the pepper comes from `APP_PEPPER`, and referrals and research exports are unavailable.
 - **Federation**: `APP_GATEWAY_URL` is set. `APP_PARTY_ID`, `APP_PARTY_PRIVATE_KEY` and `APP_PARTY_ENC_PRIVATE_KEY` are then required. A plain `http` gateway URL is accepted only when `APP_ENV` is `local`, `dev`, `development` or `test`.
 
 ### Routes
@@ -205,7 +205,7 @@ The **Konsulin federation gateway** is a separate, Konsulin-hosted service that 
 
 Inbound delivery from the gateway requires a public `https` URL for your backend.
 
-For onboarding, key generation and deployment, see [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md).
+For hosting independently, connecting to the federation (onboarding, keys, enrollment, deployment) and the federated listings table, see [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md).
 
 ## Docker Deployment
 
