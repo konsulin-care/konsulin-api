@@ -148,7 +148,7 @@ func listingWebhookRow() wire.ListingRow {
 		ListingID: "01HZYLISTING000001", ProviderPartyID: listingTestProvider,
 		Name: listingTestName, Description: "Sealed webhook invocation",
 		Price: 0, Currency: "IDR", Invocation: "webhook",
-		PriceScope: "user", Metering: "gateway",
+		Mode: "async", PriceScope: "user", Metering: "gateway",
 	}
 }
 
@@ -168,6 +168,7 @@ func TestFindListingReturnsWebhookListingServedFromCache(t *testing.T) {
 	require.NotNil(t, first)
 	assert.Equal(t, "01HZYLISTING000001", first.ListingID, "must return the listing id")
 	assert.Equal(t, "webhook", first.Invocation, "must return the webhook listing")
+	assert.Equal(t, "async", first.Mode, "must return the listing mode")
 	assert.Equal(t, listingTestProvider, first.ProviderPartyID, "must return the provider")
 	assert.Equal(t, "user", first.PriceScope, "must return the price scope")
 
@@ -257,6 +258,7 @@ func TestEnlistPostsListingThroughSDK(t *testing.T) {
 		EndpointURL: "https://provider.example.com/hook",
 		Price:       15000,
 		Invocation:  "webhook",
+		Mode:        "async",
 		PriceScope:  "user",
 		Metering:    "gateway",
 	})
@@ -276,6 +278,7 @@ func TestEnlistPostsListingThroughSDK(t *testing.T) {
 		"must send endpoint_url")
 	assert.Equal(t, float64(15000), body["price"], "must send price")
 	assert.Equal(t, "webhook", body["invocation"], "must send invocation")
+	assert.Equal(t, "async", body["mode"], "must send mode")
 	assert.Equal(t, "user", body["price_scope"], "must send price_scope")
 	assert.Equal(t, "gateway", body["metering"], "must send metering")
 }

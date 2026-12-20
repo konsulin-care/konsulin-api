@@ -53,6 +53,7 @@ func TestEnlistSubmitsListingFieldsSignedByPartyKeyAndPrintsListingID(t *testing
 		"--endpoint", "https://n8n.example.com/webhook/send-magiclink",
 		"--price", "53200",
 		"--invocation", "webhook",
+		"--mode", "async",
 		"--price-scope", "party",
 	}, &stdout, &stderr), "enlist must succeed against the gatewaytest fake")
 	require.Empty(t, stderr.String(), "enlist must not write to stderr")
@@ -86,6 +87,7 @@ func TestEnlistSubmitsListingFieldsSignedByPartyKeyAndPrintsListingID(t *testing
 		EndpointURL string `json:"endpoint_url"`
 		Price       int64  `json:"price"`
 		Invocation  string `json:"invocation"`
+		Mode        string `json:"mode"`
 		PriceScope  string `json:"price_scope"`
 	}
 	require.NoError(t, json.Unmarshal(rec.Body, &body))
@@ -96,6 +98,7 @@ func TestEnlistSubmitsListingFieldsSignedByPartyKeyAndPrintsListingID(t *testing
 		body.EndpointURL, "endpoint must be submitted")
 	assert.Equal(t, int64(53200), body.Price, "price must be submitted")
 	assert.Equal(t, "webhook", body.Invocation, "invocation must be submitted")
+	assert.Equal(t, "async", body.Mode, "mode must be submitted")
 	assert.Equal(t, "party", body.PriceScope, "price-scope must be submitted")
 }
 
@@ -135,4 +138,63 @@ func TestEnlistDuplicateNameExitsNonZeroWithGatewayMessage(t *testing.T) {
 		"the mapped error must carry the gateway message")
 	assert.Contains(t, err.Error(), "GW-LISTING-009",
 		"the mapped error must carry the gateway rejection code")
+}
+
+// TestEnlistWebhookRequiresValidMode covers T12: a webhook enlist fails
+// without --mode or with a mode other than sync or async, before reaching
+// the gateway.
+// Parameters: t is the test harness.
+// Returns: nothing; fails on any deviation.
+func TestEnlistWebhookRequiresValidMode(t *testing.T) {
+	gwt := gatewaytest.NewGateway()
+	t.Cleanup(gwt.Close)
+	enlistEnv(t, gwt)
+
+	base := []string{
+		"enlist",
+		"--name", "send-magiclink",
+		"--endpoint", "https://n8n.example.com/webhook/send-magiclink",
+		"--invocation", "webhook",
+	}
+	var stdout, stderr bytes.Buffer
+	require.Error(t, run(base, &stdout, &stderr),
+		"a webhook enlist without --mode must fail")
+	require.Error(t, run(append(append([]string{}, base...), "--mode", "bogus"),
+		&stdout, &stderr),
+		"a webhook enlist with an unknown --mode must fail")
+	require.Empty(t, gwt.Recorded(),
+		"a rejected enlist must not reach the gateway")
+}
+
+// TestEnlistCommodityRejectsModeAndSendsNone covers T12: a commodity
+// listing rejects --mode and, without it, sends no mode field.
+// Parameters: t is the test harness.
+// Returns: nothing; fails on any deviation.
+func TestEnlistCommodityRejectsModeAndSendsNone(t *testing.T) {
+	gwt := gatewaytest.NewGateway()
+	t.Cleanup(gwt.Close)
+	enlistEnv(t, gwt)
+
+	base := []string{
+		"enlist",
+		"--name", "dataset-extract",
+		"--endpoint", "https://provider.example.com/extract",
+		"--invocation", "commodity",
+		"--price", "53200",
+	}
+	var stdout, stderr bytes.Buffer
+	require.Error(t, run(append(append([]string{}, base...), "--mode", "async"),
+		&stdout, &stderr),
+		"a commodity enlist with --mode must fail")
+	require.Empty(t, gwt.Recorded(),
+		"a rejected commodity enlist must not reach the gateway")
+
+	require.NoError(t, run(base, &stdout, &stderr),
+		"a commodity enlist without --mode must succeed")
+	recs := gwt.Recorded()
+	require.Len(t, recs, 1, "enlist must issue exactly one request")
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(recs[0].Body, &body))
+	_, hasMode := body["mode"]
+	assert.False(t, hasMode, "a commodity enlist must send no mode")
 }

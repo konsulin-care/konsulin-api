@@ -153,7 +153,7 @@ func fromWireListing(row wire.ListingRow) contracts.Listing {
 		ListingID: row.ListingID, ProviderPartyID: row.ProviderPartyID,
 		Name: row.Name, Description: row.Description, EndpointURL: row.EndpointURL,
 		Price: row.Price, Currency: row.Currency, Invocation: row.Invocation,
-		PriceScope: row.PriceScope, Metering: row.Metering,
+		Mode: row.Mode, PriceScope: row.PriceScope, Metering: row.Metering,
 		ProviderTier: row.ProviderTier, ProviderOrgName: row.ProviderOrgName,
 	}
 }
@@ -260,6 +260,7 @@ func (c *Client) Enlist(ctx context.Context, req contracts.EnlistRequest) (strin
 		EndpointURL: req.EndpointURL,
 		Price:       req.Price,
 		Invocation:  req.Invocation,
+		Mode:        req.Mode,
 		PriceScope:  req.PriceScope,
 		Metering:    req.Metering,
 	})

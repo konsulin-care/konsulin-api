@@ -37,6 +37,7 @@ func enlist(args []string, stdout, stderr io.Writer) error {
 	endpoint := fs.String("endpoint", "", "URL where the buyer reaches the provider")
 	price := fs.Int64("price", 0, "amount in IDR minor units; 0 marks a free listing")
 	invocation := fs.String("invocation", "", `invocation mode: "webhook" or "commodity"`)
+	mode := fs.String("mode", "", `webhook mode: "sync" or "async"`)
 	priceScope := fs.String("price-scope", "", `price scope: "party" or "user"`)
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("party enlist: %w", err)
@@ -46,6 +47,21 @@ func enlist(args []string, stdout, stderr io.Writer) error {
 	}
 	if strings.TrimSpace(*endpoint) == "" {
 		return errors.New("party enlist: --endpoint is required")
+	}
+	invocationValue := strings.TrimSpace(*invocation)
+	modeValue := strings.TrimSpace(*mode)
+	switch invocationValue {
+	case "webhook":
+		if modeValue == "" {
+			return errors.New("party enlist: --mode is required when --invocation=webhook")
+		}
+		if modeValue != "sync" && modeValue != "async" {
+			return errors.New(`party enlist: --mode must be "sync" or "async"`)
+		}
+	case "commodity":
+		if modeValue != "" {
+			return errors.New("party enlist: --mode is not allowed when --invocation=commodity")
+		}
 	}
 
 	gwURL := strings.TrimSpace(utils.GetEnvString("APP_GATEWAY_URL", ""))
@@ -69,7 +85,8 @@ func enlist(args []string, stdout, stderr io.Writer) error {
 		Description: strings.TrimSpace(*description),
 		EndpointURL: strings.TrimSpace(*endpoint),
 		Price:       *price,
-		Invocation:  strings.TrimSpace(*invocation),
+		Invocation:  invocationValue,
+		Mode:        modeValue,
 		PriceScope:  strings.TrimSpace(*priceScope),
 	})
 	if err != nil {

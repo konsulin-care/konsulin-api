@@ -233,6 +233,9 @@ type Listing struct {
 	Currency string
 	// Invocation is "webhook" or "commodity".
 	Invocation string
+	// Mode is the listing invocation mode: "sync" or "async" for webhook
+	// listings; empty for commodity listings.
+	Mode string
 	// PriceScope is "party" or "user".
 	PriceScope string
 	// Metering is "gateway" or "provider".
@@ -256,6 +259,9 @@ type EnlistRequest struct {
 	Price int64
 	// Invocation is "webhook" or "commodity" ("" lets the gateway default).
 	Invocation string
+	// Mode is "sync" or "async" for webhook listings and must be empty
+	// for commodity listings ("" lets the gateway default).
+	Mode string
 	// PriceScope is "party" or "user" ("" lets the gateway default).
 	PriceScope string
 	// Metering is "gateway" or "provider" ("" lets the gateway default).
