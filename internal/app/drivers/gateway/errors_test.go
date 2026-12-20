@@ -87,3 +87,83 @@ func TestMapErrorTransport(t *testing.T) {
 func TestMapErrorNil(t *testing.T) {
 	assert.Nil(t, MapError(nil), "nil error must map to nil")
 }
+
+// TestMapErrorInvokeSentinels covers T2 assertion 2: the invoke sentinels
+// map to their contract statuses and keep the gateway GW-* code in
+// dev_message, and GW-HOOK-009 always maps to 503.
+// Parameters: t is the test harness.
+// Returns: nothing; fails on any deviation.
+func TestMapErrorInvokeSentinels(t *testing.T) {
+	cases := []struct {
+		name     string
+		status   int
+		code     string
+		sentinel error
+	}{
+		{
+			name: "listing mode mismatch", status: http.StatusConflict,
+			code: "GW-HOOK-010", sentinel: contracts.ErrListingModeMismatch,
+		},
+		{
+			name: "idempotency in progress", status: http.StatusConflict,
+			code: "GW-API-002", sentinel: contracts.ErrIdempotencyInProgress,
+		},
+		{
+			name: "idempotency key reused", status: http.StatusUnprocessableEntity,
+			code: "GW-HOOK-008", sentinel: contracts.ErrIdempotencyKeyReused,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			wireErr := &wire.Error{Code: tc.code, Message: "rejected", Status: 400}
+			err := fmt.Errorf("%w: %w", tc.sentinel, wireErr)
+			ce := MapError(err)
+			require.NotNil(t, ce)
+			assert.Equal(t, tc.status, ce.StatusCode)
+			assert.Contains(t, ce.DevMessage, tc.code,
+				"dev_message must keep the GW-* code")
+		})
+	}
+
+	t.Run("memory cap exhausted", func(t *testing.T) {
+		wireErr := &wire.Error{
+			Code: "GW-HOOK-009", Message: "memory cap exhausted", Status: 500,
+		}
+		ce := MapError(wireErr)
+		require.NotNil(t, ce)
+		assert.Equal(t, http.StatusServiceUnavailable, ce.StatusCode,
+			"GW-HOOK-009 must answer 503")
+		assert.Contains(t, ce.DevMessage, "GW-HOOK-009")
+	})
+}
+
+// TestMapErrorProviderStatus covers T2 assertion 3: a 429
+// ProviderStatusError maps to 429, while any other ProviderStatusError
+// maps to 502.
+// Parameters: t is the test harness.
+// Returns: nothing; fails on any deviation.
+func TestMapErrorProviderStatus(t *testing.T) {
+	ce := MapError(&contracts.ProviderStatusError{Status: http.StatusTooManyRequests})
+	require.NotNil(t, ce)
+	assert.Equal(t, http.StatusTooManyRequests, ce.StatusCode,
+		"a 429 provider status must answer 429")
+
+	for _, status := range []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusInternalServerError} {
+		ce = MapError(fmt.Errorf("open reply: %w", &contracts.ProviderStatusError{Status: status}))
+		require.NotNil(t, ce)
+		assert.Equal(t, http.StatusBadGateway, ce.StatusCode,
+			"any other provider status must answer 502")
+	}
+}
+
+// TestMapErrorUnexpectedInvokeMode covers T2 assertion 3:
+// ErrUnexpectedInvokeMode maps to 502.
+// Parameters: t is the test harness.
+// Returns: nothing; fails on any deviation.
+func TestMapErrorUnexpectedInvokeMode(t *testing.T) {
+	ce := MapError(fmt.Errorf("gateway: invoke webhook: %w: %q",
+		contracts.ErrUnexpectedInvokeMode, "stream"))
+	require.NotNil(t, ce)
+	assert.Equal(t, http.StatusBadGateway, ce.StatusCode,
+		"an unexpected invoke mode must answer 502")
+}

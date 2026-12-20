@@ -162,3 +162,55 @@ func TestOpenReplyOpensBoundOrFailsClosed(t *testing.T) {
 			"the error should explain the content type rejection")
 	})
 }
+
+// TestInvokeMapsGatewayErrorSentinels covers T2 assertion 1: gateway
+// answers GW-HOOK-010, GW-API-002 and GW-HOOK-008 wrap the matching
+// contracts sentinels while keeping the *wire.Error in the chain.
+// Parameters: t is the test harness.
+// Returns: nothing; fails on any deviation.
+func TestInvokeMapsGatewayErrorSentinels(t *testing.T) {
+	cases := []struct {
+		name     string
+		code     string
+		status   int
+		sentinel error
+	}{
+		{
+			name: "listing mode mismatch", code: "GW-HOOK-010",
+			status: http.StatusConflict, sentinel: contracts.ErrListingModeMismatch,
+		},
+		{
+			name: "idempotency in progress", code: "GW-API-002",
+			status: http.StatusConflict, sentinel: contracts.ErrIdempotencyInProgress,
+		},
+		{
+			name: "idempotency key reused", code: "GW-HOOK-008",
+			status: http.StatusUnprocessableEntity, sentinel: contracts.ErrIdempotencyKeyReused,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gw := gatewaytest.NewGateway()
+			t.Cleanup(gw.Close)
+			_, jwks := newRecipientJWKS(t)
+			scriptRecipientJWKS(t, gw, jwks)
+			gw.Script(http.MethodPost, "/v1/webhooks", gatewaytest.ScriptStep{
+				Status: tc.status,
+				Body: mustJSON(t, map[string]any{"error": map[string]string{
+					"code": tc.code, "message": "rejected", "request_id": "gw-req-1",
+				}}),
+			})
+
+			c := newWebhookTestAdapter(t, gw.URL())
+			_, err := c.Invoke(context.Background(),
+				webhookProviderParty, webhookService, webhookUserRef, []byte(`{}`))
+			require.Error(t, err, "a gateway error must surface")
+			assert.ErrorIs(t, err, tc.sentinel,
+				"the gateway code must wrap its contracts sentinel")
+			var wireErr *wire.Error
+			require.ErrorAs(t, err, &wireErr,
+				"the original *wire.Error must stay in the chain")
+			assert.Equal(t, tc.code, wireErr.Code)
+		})
+	}
+}
