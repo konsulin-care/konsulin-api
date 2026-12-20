@@ -2,6 +2,8 @@ package testkit
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync"
 
 	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
@@ -31,10 +33,11 @@ type WebhookCall struct {
 	Data []byte
 }
 
-// WebhookClient is a recording contracts.WebhookClient. It seals nothing and
-// contacts no gateway: it records every call and returns the configured
-// replies. A disabled client reports contracts.ErrGatewayNotConfigured
-// before any work, mirroring the real adapter.
+// WebhookClient is a recording contracts.WebhookClient and
+// contracts.WebhookInvoker. It seals nothing and contacts no gateway: it
+// records every call and returns the configured replies. A disabled client
+// reports contracts.ErrGatewayNotConfigured before any work, mirroring the
+// real adapter.
 type WebhookClient struct {
 	mu sync.Mutex
 
@@ -43,6 +46,9 @@ type WebhookClient struct {
 	enqueueErr  error
 	syncErr     error
 	syncReply   []byte
+	syncSet     bool
+	modes       map[string]string
+	webhookSeq  int
 	statusErr   error
 	statusState string
 }
@@ -78,13 +84,26 @@ func (c *WebhookClient) SetEnqueueError(err error) {
 }
 
 // SetSyncResult configures Sync's reply. Sync records the call, then
-// returns reply and err.
+// returns reply and err. Scripting a sync result also makes Invoke default
+// to sync mode for services without an explicit SetServiceMode.
 // Parameters: reply is the opened reply data, err the error to return.
 func (c *WebhookClient) SetSyncResult(reply []byte, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.syncReply = reply
 	c.syncErr = err
+	c.syncSet = true
+}
+
+// SetServiceMode pins the Invoke mode for one service.
+// Parameters: service is the listing name, mode is "sync" or "async".
+func (c *WebhookClient) SetServiceMode(service, mode string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.modes == nil {
+		c.modes = make(map[string]string)
+	}
+	c.modes[service] = mode
 }
 
 // Enqueue records one async invocation. Implements contracts.WebhookClient.
@@ -121,6 +140,77 @@ func (c *WebhookClient) Sync(_ context.Context, to, service, userRef string, dat
 		UserRef: userRef, Data: append([]byte(nil), data...),
 	})
 	return append([]byte(nil), c.syncReply...), c.syncErr
+}
+
+// Invoke records one mode-agnostic invocation and returns the configured
+// result. Implements contracts.WebhookInvoker.
+// Parameters: ctx is ignored, to the recipient party, service the listing
+// name, userRef the peppered end-user hash, data the plaintext payload.
+// Returns: contracts.ErrGatewayNotConfigured when disabled, otherwise the
+// configured error or a mode-aware invoke result.
+func (c *WebhookClient) Invoke(_ context.Context, to, service, userRef string, data []byte) (*contracts.InvokeResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.enabled {
+		return nil, contracts.ErrGatewayNotConfigured
+	}
+	mode := c.modes[service]
+	if mode == "" {
+		if c.syncSet {
+			mode = string(WebhookSync)
+		} else {
+			mode = "async"
+		}
+	}
+	if mode == string(WebhookSync) {
+		c.calls = append(c.calls, WebhookCall{
+			Kind: WebhookSync, To: to, Service: service,
+			UserRef: userRef, Data: append([]byte(nil), data...),
+		})
+		if c.syncErr != nil {
+			return nil, c.syncErr
+		}
+		return &contracts.InvokeResult{
+			Mode:        string(WebhookSync),
+			Status:      200,
+			ContentType: "application/jose",
+			Body:        append([]byte(nil), c.syncReply...),
+		}, nil
+	}
+	c.calls = append(c.calls, WebhookCall{
+		Kind: WebhookEnqueue, To: to, Service: service,
+		UserRef: userRef, Data: append([]byte(nil), data...),
+	})
+	if c.enqueueErr != nil {
+		return nil, c.enqueueErr
+	}
+	c.webhookSeq++
+	return &contracts.InvokeResult{
+		Mode:      "async",
+		WebhookID: fmt.Sprintf("wh-%d", c.webhookSeq),
+	}, nil
+}
+
+// OpenReply returns the sync result body as-is: the fake seals nothing. A
+// non-2xx status reports a *contracts.ProviderStatusError. Implements
+// contracts.WebhookInvoker.
+// Parameters: ctx is ignored, to the recipient party, service the listing
+// name, res the sync invoke result.
+// Returns: the raw body, contracts.ErrGatewayNotConfigured when disabled,
+// or a *contracts.ProviderStatusError for a non-2xx status.
+func (c *WebhookClient) OpenReply(_ context.Context, _, _ string, res *contracts.InvokeResult) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.enabled {
+		return nil, contracts.ErrGatewayNotConfigured
+	}
+	if res == nil {
+		return nil, errors.New("testkit: open reply: nil invoke result")
+	}
+	if res.Status < 200 || res.Status > 299 {
+		return nil, &contracts.ProviderStatusError{Status: res.Status}
+	}
+	return append([]byte(nil), res.Body...), nil
 }
 
 // SetStatusResult configures Status's reply.
@@ -171,12 +261,20 @@ func (c *WebhookClient) CallsOfKind(kind WebhookKind) []WebhookCall {
 	return out
 }
 
-// Reset forgets every recorded invocation without changing the
-// configuration.
+// Reset forgets every recorded invocation, per-service modes and scripted
+// replies/errors.
 func (c *WebhookClient) Reset() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.calls = nil
+	c.modes = nil
+	c.syncSet = false
+	c.syncReply = nil
+	c.syncErr = nil
+	c.enqueueErr = nil
+	c.webhookSeq = 0
+	c.statusErr = nil
+	c.statusState = ""
 }
 
 // GatewayStatus is a configurable contracts.GatewayStatus.
@@ -216,6 +314,7 @@ func EnrolledGateway() GatewayStatus {
 
 // Compile-time proof that the fakes satisfy the contracts seams.
 var (
-	_ contracts.WebhookClient = (*WebhookClient)(nil)
-	_ contracts.GatewayStatus = GatewayStatus{}
+	_ contracts.WebhookClient  = (*WebhookClient)(nil)
+	_ contracts.WebhookInvoker = (*WebhookClient)(nil)
+	_ contracts.GatewayStatus  = GatewayStatus{}
 )

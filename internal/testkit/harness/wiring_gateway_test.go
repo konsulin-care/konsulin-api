@@ -67,6 +67,7 @@ func TestWiredGateway(t *testing.T) {
 	// The real services controller dispatches an inline invocation through
 	// the fake gateway webhook client.
 	app.Webhooks.Reset()
+	app.Webhooks.SetSyncResult([]byte(`{}`), nil)
 	status, _, body := app.As(constvars.KonsulinRolePatient).
 		Do(http.MethodPost, "/api/v1/services/automation/interpret/sync", []byte(`{}`))
 	require.Equal(t, http.StatusOK, status, "body: %v", body)
