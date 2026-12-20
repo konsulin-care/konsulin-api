@@ -148,6 +148,9 @@ func registerFederation(bootstrap *config.Bootstrap, ctrls *routers.Controllers,
 			GetSub: func(r *http.Request) string {
 				return gateway.ClaimsFromContext(r.Context()).Sub
 			},
+			GetMode: func(r *http.Request) string {
+				return gateway.ClaimsFromContext(r.Context()).Mode
+			},
 			ResolveKey: pepperResolver.Resolve,
 			Pepper:     federation.EnvPepper,
 		}))
