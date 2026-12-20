@@ -40,6 +40,7 @@ type Client struct {
 	enabled bool
 	partyID string
 	kid     string
+	baseURL string
 	sdk     *client.Client
 	logger  *zap.Logger
 }
@@ -84,7 +85,7 @@ func New(cfg config.AppGateway, env string, logger *zap.Logger) (*Client, error)
 	rawURL := strings.TrimSpace(cfg.URL)
 	if rawURL == "" {
 		logger.Info("gateway adapter disabled: APP_GATEWAY_URL is empty")
-		return &Client{enabled: false, partyID: cfg.PartyID, logger: logger}, nil
+		return &Client{enabled: false, partyID: cfg.PartyID, baseURL: rawURL, logger: logger}, nil
 	}
 	if cfg.PartyID == "" {
 		return nil, fmt.Errorf("%w", ErrPartyIDRequired)
@@ -109,7 +110,7 @@ func New(cfg config.AppGateway, env string, logger *zap.Logger) (*Client, error)
 		return nil, fmt.Errorf("gateway: build sdk client: %w", err)
 	}
 	logger.Info("gateway adapter enabled", zap.String("party_id", cfg.PartyID), zap.String("env", env))
-	return &Client{enabled: true, partyID: cfg.PartyID, kid: kid, sdk: sdk, logger: logger}, nil
+	return &Client{enabled: true, partyID: cfg.PartyID, kid: kid, baseURL: rawURL, sdk: sdk, logger: logger}, nil
 }
 
 // Enabled reports whether the gateway integration is configured (a non-empty
