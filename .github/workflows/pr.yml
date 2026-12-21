@@ -64,18 +64,17 @@ jobs:
           go mod tidy
           git diff --exit-code go.mod go.sum
 
-      # Version pinned in mise.toml; resolved at runtime so the action and
-      # mise can never drift apart.
-      - name: Resolve golangci-lint version
-        id: gcl
-        run: echo "version=v$(mise current golangci-lint)" >> "$GITHUB_OUTPUT"
-
+      # Local merge-base diff, no GitHub API: the upstream golangci-lint
+      # GitHub action's "only new issues" mode fetches the PR diff via
+      # GET /pulls/{n} (Accept: application/vnd.github.v3.diff), which answers
+      # 406 above 300 changed files and then silently falls back to a
+      # whole-repo lint. scripts/lint/golangci.sh computes
+      # `git merge-base HEAD <ref>` and lints with --new-from-patch, the same
+      # semantics as the pre-push hook.
       - name: golangci-lint (new issues only)
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a
-        with:
-          version: ${{ steps.gcl.outputs.version }}
-          only-new-issues: true
-          args: --timeout=5m
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: mise run lint:go --base "$BASE_SHA"
 
       - name: golangci-lint (nested test/e2e module)
         run: mise run lint:go:e2e

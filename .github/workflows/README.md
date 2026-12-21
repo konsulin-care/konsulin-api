@@ -51,7 +51,7 @@ code with fork-influenced inputs and is a known secret-leak vector.
 
 | Job | Checks |
 |---|---|
-| `quality` | gofumpt (changed files), `go mod tidy`, golangci-lint (new issues), `go vet`, `mise run test` (`test:unit` + `test:api`, both `-race`) |
+| `quality` | gofumpt (changed files), `go mod tidy`, golangci-lint (new issues vs base), `go vet`, `mise run test` (`test:unit` + `test:api`, both `-race`) |
 | `static-security` | govulncheck (blocking), Trivy vuln scan (blocking, HIGH/CRITICAL), Trivy secrets/config (SARIF, non-blocking) |
 | `codeql` | CodeQL Go analysis (SARIF into Code Scanning) |
 | `integration` | disposable Docker env (`ci-env` action) + OWASP ZAP baseline scan against `http://app:3200` (`-I`: warnings non-blocking). Report uploaded as an artifact. |
