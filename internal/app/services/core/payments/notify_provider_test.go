@@ -160,15 +160,19 @@ func TestHandleSettlement_PaidSkipsNotifyProviderWithoutGatewayOrParty(t *testin
 		name            string
 		gatewayEnabled  bool
 		automationParty string
+		nilWebhooks     bool
 	}{
 		{name: "gateway disabled", gatewayEnabled: false, automationParty: "pty-automation"},
 		{name: "automation party unset", gatewayEnabled: true, automationParty: ""},
+		{name: "nil webhook invoker", gatewayEnabled: true, automationParty: "pty-automation", nilWebhooks: true},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			uc, hooks := notifyProviderUcase(t, tc.gatewayEnabled, tc.automationParty)
-
+			if tc.nilWebhooks {
+				uc.Gateway.Webhooks = nil
+			}
 			err := uc.HandleSettlement(context.Background(), notifyProviderPaidEvent(t))
 			require.NoError(t, err, "the settlement must succeed when the notification is skipped")
 
@@ -196,6 +200,14 @@ func TestHandleSettlement_PaidLogsNotifyProviderFailureWithoutFailing(t *testing
 			name:   "non-2xx sync outcome",
 			result: &contracts.InvokeResult{Mode: "sync", Status: 502, ContentType: "text/plain", Body: []byte("bad gateway")},
 		},
+		{
+			name:   "nil invoke result",
+			result: nil,
+		},
+		{
+			name:   "unexpected invoke mode",
+			result: &contracts.InvokeResult{Mode: "queued"},
+		},
 	}
 
 	for _, tc := range cases {
@@ -220,6 +232,86 @@ func TestHandleSettlement_PaidLogsNotifyProviderFailureWithoutFailing(t *testing
 			require.Eventually(t, func() bool {
 				return logs.FilterMessage("notifyProviderAsync enqueue failed").Len() == 1
 			}, 3*time.Second, 10*time.Millisecond, "the notification failure must be logged")
+		})
+	}
+}
+
+// TestResolveAutomationParty pins the automation party resolution helper: both
+// ids are trimmed and the gateway id wins when non-empty, else the config id.
+func TestResolveAutomationParty(t *testing.T) {
+	cases := []struct {
+		name     string
+		gateway  string
+		config   string
+		expected string
+	}{
+		{name: "gateway id wins", gateway: " pty-gateway ", config: "pty-config", expected: "pty-gateway"},
+		{name: "falls back to config id", gateway: "   ", config: " pty-config ", expected: "pty-config"},
+		{name: "both empty", gateway: "", config: "  ", expected: ""},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, resolveAutomationParty(tc.gateway, tc.config))
+		})
+	}
+}
+
+// TestNotifyProviderInvokeError pins the invoke result classification: async
+// and 2xx sync outcomes count as delivered; nil, non-2xx sync and unknown modes
+// report the matching error.
+func TestNotifyProviderInvokeError(t *testing.T) {
+	cases := []struct {
+		name        string
+		result      *contracts.InvokeResult
+		expectedErr error
+		wantMessage string
+		wantStatus  int
+	}{
+		{
+			name:   "async outcome is delivered",
+			result: &contracts.InvokeResult{Mode: "async", WebhookID: "wh-1"},
+		},
+		{
+			name:   "2xx sync outcome is delivered",
+			result: &contracts.InvokeResult{Mode: "sync", Status: 204},
+		},
+		{
+			name:        "nil result fails",
+			result:      nil,
+			wantMessage: "gateway: invoke returned nil result",
+		},
+		{
+			name:       "non-2xx sync outcome fails with provider status",
+			result:     &contracts.InvokeResult{Mode: "sync", Status: 502},
+			wantStatus: 502,
+		},
+		{
+			name:        "unknown mode fails with unexpected invoke mode",
+			result:      &contracts.InvokeResult{Mode: "queued"},
+			expectedErr: contracts.ErrUnexpectedInvokeMode,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := notifyProviderInvokeError(tc.result)
+			if tc.wantStatus > 0 {
+				var providerErr *contracts.ProviderStatusError
+				require.ErrorAs(t, err, &providerErr, "a non-2xx sync outcome must report a provider status error")
+				assert.Equal(t, tc.wantStatus, providerErr.Status)
+				return
+			}
+			if tc.wantMessage != "" {
+				require.EqualError(t, err, tc.wantMessage)
+				return
+			}
+			if tc.expectedErr == nil {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.ErrorIs(t, err, tc.expectedErr)
 		})
 	}
 }

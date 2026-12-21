@@ -2,7 +2,6 @@ package payments
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -286,121 +285,6 @@ func (uc *paymentUsecase) buildSlotAdjustmentEntries(
 	}
 
 	return entries, nil
-}
-
-type notifyProviderAsyncInput struct {
-	patient       *fhir_dto.Patient
-	paymentDate   string
-	timeSlotStart string
-	timeSlotEnd   string
-	amount        string
-	amountPaid    string
-}
-
-// notifyProviderListingName is the gateway listing the practitioner
-// notification is enqueued on; it is served by the automation party.
-const notifyProviderListingName = "notify-provider"
-
-// notifyProviderAsync invokes the practitioner payment notification through
-// the usecase's gateway WebhookInvoker onto the automation party's
-// notify-provider listing (best effort): the payload carries the existing
-// practitioner/payment fields and user_ref stays empty because the listing is
-// party-scoped. It never POSTs to /hook/notify-provider anymore. When the
-// gateway is disabled or APP_AUTOMATION_PARTY_ID is empty the notification is
-// skipped with a log and no error surfaces to the caller. An async outcome or
-// a 2xx sync outcome counts as delivered; an invoke error or a non-2xx sync
-// outcome is logged without failing the payment flow.
-func (uc *paymentUsecase) notifyProviderAsync(
-	ctx context.Context,
-	input notifyProviderAsyncInput,
-) {
-	if uc.InternalConfig == nil || !uc.InternalConfig.Gateway.Enabled || uc.Gateway.Webhooks == nil {
-		uc.Log.Info("notifyProviderAsync skipped: gateway disabled")
-		return
-	}
-	automationParty := strings.TrimSpace(uc.Gateway.AutomationPartyID)
-	if automationParty == "" {
-		automationParty = strings.TrimSpace(uc.InternalConfig.Gateway.AutomationPartyID)
-	}
-	if automationParty == "" {
-		uc.Log.Info("notifyProviderAsync skipped: APP_AUTOMATION_PARTY_ID is empty")
-		return
-	}
-
-	payload := map[string]any{
-		"patientName":   input.patient.FullName(),
-		"paymentDate":   time.Now().Format(time.RFC3339),
-		"timeSlotStart": input.timeSlotStart,
-		"timeSlotEnd":   input.timeSlotEnd,
-		"amount":        input.amount,
-		"amountPaid":    input.amountPaid,
-	}
-
-	contact := make(map[string]string)
-	if len(input.patient.Telecom) > 0 {
-		for _, telecom := range input.patient.Telecom {
-			switch telecom.System {
-			case "phone":
-				contact["phone"] = telecom.Value
-			case "email":
-				contact["email"] = telecom.Value
-			}
-		}
-	}
-	payload["contact"] = contact
-
-	payloadBytes, err := json.Marshal(payload)
-	if err != nil {
-		uc.Log.Error("notifyProviderAsync failed to marshal payload",
-			zap.Error(err),
-		)
-		return
-	}
-
-	result, err := uc.Gateway.Webhooks.Invoke(ctx, automationParty, notifyProviderListingName, "", payloadBytes)
-	if err != nil {
-		uc.Log.Error("notifyProviderAsync enqueue failed",
-			zap.String("service", notifyProviderListingName),
-			zap.String("automationParty", automationParty),
-			zap.Error(err),
-		)
-		return
-	}
-	if result == nil {
-		uc.Log.Error("notifyProviderAsync enqueue failed",
-			zap.String("service", notifyProviderListingName),
-			zap.String("automationParty", automationParty),
-			zap.Error(errors.New("nil invoke result")),
-		)
-		return
-	}
-	switch result.Mode {
-	case "async":
-		// Accepted by the gateway outbox; delivery is asynchronous.
-	case "sync":
-		if result.Status < 200 || result.Status > 299 {
-			uc.Log.Error("notifyProviderAsync enqueue failed",
-				zap.String("service", notifyProviderListingName),
-				zap.String("automationParty", automationParty),
-				zap.Int("status", result.Status),
-				zap.Error(&contracts.ProviderStatusError{Status: result.Status}),
-			)
-			return
-		}
-	default:
-		uc.Log.Error("notifyProviderAsync enqueue failed",
-			zap.String("service", notifyProviderListingName),
-			zap.String("automationParty", automationParty),
-			zap.String("mode", result.Mode),
-			zap.Error(contracts.ErrUnexpectedInvokeMode),
-		)
-		return
-	}
-
-	uc.Log.Info("notifyProviderAsync notification enqueued",
-		zap.String("service", notifyProviderListingName),
-		zap.String("automationParty", automationParty),
-	)
 }
 
 // acquireBookingLocks acquires the practitioner-day locks for a booking. The
