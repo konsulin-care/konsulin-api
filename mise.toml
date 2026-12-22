@@ -1,0 +1,139 @@
+[tools]
+golangci-lint = "2.15.0"
+gofumpt = "0.11.0"
+shellcheck = "0.11.0"
+node = "26"
+lefthook = "2.2.2"
+actionlint = "1.7.12"
+yq = "4.54.3"
+"github:hadolint/hadolint" = "2.14.0"
+
+[hooks]
+# Install the git hooks after `mise install`. CI never runs hooks (and may not
+# have lefthook installed), so the install is skipped there.
+postinstall = '[ -n "${CI:-}" ] || mise x lefthook -- lefthook install'
+
+[tasks.lint]
+description = "Run all linters on the whole repo"
+depends = ["lint:files", "lint:go", "lint:go:e2e", "lint:sh", "lint:fmt", "lint:mod", "lint:docker", "lint:actions", "lint:config"]
+
+[tasks."lint:files"]
+description = "File hygiene (EOF, whitespace, large files, YAML) on given or all tracked files"
+run = 'sh scripts/lint/files.sh'
+
+[tasks."lint:go"]
+description = "golangci-lint on new code vs HEAD, vs --base REF, or --full"
+usage = '''
+flag "--base <ref>" help="Lint changes since merge-base with REF"
+flag "--full" help="Lint the whole module"
+'''
+run = 'sh scripts/lint/golangci.sh'
+
+[tasks."lint:sh"]
+description = "ShellCheck on all tracked shell scripts"
+run = 'shellcheck -x -o all -e SC2250,SC2292 $(git ls-files "*.sh")'
+
+[tasks."lint:go:e2e"]
+description = "golangci-lint on the nested test/e2e module"
+run = 'sh scripts/lint/golangci-e2e.sh'
+
+[tasks."lint:fmt"]
+description = "gofumpt check on given files, staged files, or changes vs --base REF"
+run = 'sh scripts/lint/gofumpt.sh'
+
+[tasks."lint:mod"]
+description = "Check go.mod/go.sum are tidy"
+run = 'go mod tidy && go -C test/e2e mod tidy && git diff --exit-code go.mod go.sum test/e2e/go.mod test/e2e/go.sum'
+
+[tasks."lint:docker"]
+description = "hadolint on all tracked Dockerfiles"
+run = 'hadolint --failure-threshold error $(git ls-files "*Dockerfile*")'
+
+[tasks."lint:actions"]
+description = "actionlint on GitHub workflows"
+run = 'actionlint $(git ls-files ".github/workflows/*.yml" ".github/workflows/*.yaml" | grep -v trigger-coolify.yml)'
+
+[tasks."lint:config"]
+description = "Validate .golangci.yml"
+run = 'golangci-lint config verify'
+
+[tasks."docs:openapi"]
+description = "Generate OpenAPI 3 from docs/api (OpenCollection)"
+run = 'go run ./cmd/openapi -docs docs/api -out tmp/openapi.json'
+
+[tasks.test]
+description = "Unit and API scenario suites"
+depends = ["test:unit", "test:api"]
+
+[tasks."test:unit"]
+description = "go test -race for everything except the API scenario tier"
+run = 'go test -race $(go list ./... | grep -v -e /test/api -e /internal/testkit)'
+
+[tasks."test:api"]
+description = "API scenario suites (no Docker)"
+run = 'go test -race -v -shuffle=on -count=1 ./test/api/... ./internal/testkit/...'
+
+[tasks."test:e2e"]
+description = "Live journeys on testcontainers (needs Docker; CI PR check)"
+run = 'go -C test/e2e test -v -count=1 -timeout 20m ./...'
+
+[tasks.vuln]
+description = "govulncheck via go.mod tool"
+run = 'go tool govulncheck ./...'
+
+[tasks."hooks:install"]
+description = "Install lefthook git hooks"
+run = 'lefthook install'
+
+[tasks.setup]
+description = "Create .env if missing and start the stack"
+run = 'sh scripts/dev/setup.sh'
+
+[tasks.stack]
+description = "Docker stack lifecycle: --up --down --status --reset"
+usage = '''
+flag "--up" help="Start postgres, redis, blaze, supertokens"
+flag "--down" help="Stop the stack"
+flag "--status" help="Show service status"
+flag "--reset" help="Stop and delete volumes (asks first)"
+'''
+run = 'sh scripts/dev/stack.sh'
+
+[tasks.dev]
+description = "Run the backend locally (loads .env as dotenv)"
+run = "go run ./cmd/http"
+
+[tasks.logs]
+description = "Follow docker compose logs (compose services only; backend logs go to stdout and are not covered)"
+usage = '''
+arg "[service]" help="Compose service"
+'''
+run = 'sh scripts/dev/logs.sh'
+
+[tasks.verify]
+description = "Check an env file: mise run verify [FILE] [--standalone|--federation] [--offline]"
+usage = '''
+arg "[file]" help="Env file to check" default=".env"
+flag "--standalone" help="Check a standalone backend env"
+flag "--federation" help="Check a backend + gateway env"
+flag "--offline" help="Skip gateway network checks"
+'''
+run = '''
+set -- "$usage_file"
+if [ "${usage_standalone:-false}" = "true" ]; then set -- "$@" --standalone; fi
+if [ "${usage_federation:-false}" = "true" ]; then set -- "$@" --federation; fi
+if [ "${usage_offline:-false}" = "true" ]; then set -- "$@" --offline; fi
+go run ./cmd/party verify "$@"
+'''
+
+[tasks.gateway]
+description = "Gateway onboarding: --init keygen, --enroll redeem token, --dev contributor bootstrap"
+usage = '''
+flag "--init" help="Generate party keys (stdout only)"
+flag "--enroll" help="Redeem the enrollment token (sources .env)"
+flag "--dev" help="Contributor-only: run gateway-bootstrap.sh (needs GATEWAY_URL, OPERATOR_PASSWORD in env)"
+'''
+run = 'sh scripts/dev/gateway.sh'
+
+[settings]
+idiomatic_version_file_enable_tools = ["go"]

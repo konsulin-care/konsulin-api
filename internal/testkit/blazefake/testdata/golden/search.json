@@ -1,0 +1,68 @@
+{
+  "group": "search",
+  "cases": [
+    {
+      "name": "search-by-id-missing",
+      "request": {
+        "method": "GET",
+        "path": "Patient?_id={{uuid}}"
+      },
+      "capability": {
+        "resourceType": "Patient",
+        "searchParams": ["_id"]
+      },
+      "expected": {
+        "status": 200,
+        "contentType": "application/fhir+json;charset=utf-8",
+        "resourceType": "Bundle"
+      }
+    },
+    {
+      "name": "search-sorted",
+      "request": {
+        "method": "GET",
+        "path": "Patient?_sort=_lastUpdated&_count=5"
+      },
+      "capability": {
+        "resourceType": "Patient",
+        "searchParams": ["_lastUpdated"]
+      },
+      "expected": {
+        "status": 200,
+        "contentType": "application/fhir+json;charset=utf-8",
+        "resourceType": "Bundle"
+      }
+    },
+    {
+      "name": "search-summary-count",
+      "request": {
+        "method": "GET",
+        "path": "Patient?_summary=count"
+      },
+      "capability": {
+        "resourceType": "Patient"
+      },
+      "expected": {
+        "status": 200,
+        "contentType": "application/fhir+json;charset=utf-8",
+        "resourceType": "Bundle"
+      }
+    },
+    {
+      "name": "search-empty-result",
+      "request": {
+        "method": "GET",
+        "path": "Patient?identifier=urn:konsulin:capture:{{uuid}}"
+      },
+      "capability": {
+        "resourceType": "Patient",
+        "searchParams": ["identifier"]
+      },
+      "expected": {
+        "status": 200,
+        "contentType": "application/fhir+json;charset=utf-8",
+        "resourceType": "Bundle"
+      }
+    }
+  ]
+}

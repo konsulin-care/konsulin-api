@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"konsulin-service/internal/app/contracts"
-	"konsulin-service/internal/pkg/constvars"
-	"konsulin-service/internal/pkg/dto/requests"
-	"konsulin-service/internal/pkg/fhir_dto"
+	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/dto/requests"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_dto"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -159,24 +159,17 @@ func (m *MockPractitionerRoleFhirClient) Search(ctx context.Context, params cont
 
 func newTestUsecase(pracClient contracts.PractitionerFhirClient, patClient contracts.PatientFhirClient, prClient contracts.PractitionerRoleFhirClient) *userUsecase {
 	return &userUsecase{
-		PractitionerFhirClient:     pracClient,
-		PatientFhirClient:          patClient,
-		PractitionerRoleFhirClient: prClient,
-		Log:                        zap.NewNop(),
+		UserFHIRInitializerDeps: UserFHIRInitializerDeps{
+			PractitionerFhirClient:     pracClient,
+			PatientFhirClient:          patClient,
+			PractitionerRoleFhirClient: prClient,
+			Logger:                     zap.NewNop(),
+		},
 	}
 }
 
 func ctx() context.Context {
 	return context.Background()
-}
-
-// stubWebhookForwarder returns a webhookForwardFn that short-circuits the
-// Chatwoot omnichannel call so createNewPractitioner/createNewPatient tests do
-// not need JWTTokenManager or an HTTP server.
-func stubWebhookForwarder() func(ctx context.Context, service, method string, body []byte, contentType string) (int, []byte, error) {
-	return func(context.Context, string, string, []byte, string) (int, []byte, error) {
-		return 200, []byte(`[{"chatwoot_id":123,"email":"test@example.com"}]`), nil
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -538,7 +531,7 @@ func TestCreateNewPractitioner_MissingSupertoken_Error(t *testing.T) {
 
 func TestCreateNewPractitioner_Success(t *testing.T) {
 	// Pass empty email and phone to avoid triggering the Chatwoot webhook call
-	// (which requires JWTTokenManager and HTTP server setup).
+	// (which needs gateway deps that this test does not set).
 	mockPrac := new(MockPractitionerFhirClient)
 	uc := newTestUsecase(mockPrac, nil, nil)
 
@@ -577,7 +570,7 @@ func TestCreateNewPractitioner_FhirClientError(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestCreatePractitionerIfNotExists_Found_EnsuresIdentifiers(t *testing.T) {
-	// Use identifier-based lookup to avoid triggering Chatwoot (requires JWTTokenManager).
+	// Use identifier-based lookup to avoid triggering Chatwoot (needs gateway deps).
 	// Both email and phone are empty so the Chatwoot guard returns early.
 	mockPrac := new(MockPractitionerFhirClient)
 	uc := newTestUsecase(mockPrac, nil, nil)
@@ -753,6 +746,7 @@ func TestCreatePractitionerRoleIfNotExists_NotFound_CreatesWithCodingAndOrg(t *t
 
 	searchParams := contracts.PractitionerRoleSearchParams{
 		PractitionerID: "prac-1",
+		OrganizationID: "org-1",
 		Code:           constvars.FhirPractitionerRoleSystemSnomed + "|" + constvars.FhirPractitionerRoleCodeAdministrativeStaff,
 	}
 	mockPR.On("Search", ctx(), searchParams).Return([]fhir_dto.PractitionerRole{}, nil)
@@ -778,6 +772,94 @@ func TestCreatePractitionerRoleIfNotExists_NotFound_CreatesWithCodingAndOrg(t *t
 	mockPR.AssertExpectations(t)
 }
 
+// TestCreatePractitionerRoleIfNotExists_OrganizationScoping pins the
+// organization-aware create-if-not-exists behaviour: a role carrying the same
+// coding but a different organization is not reused, an exact organization
+// match is reused, and an empty organization id keeps the legacy match-any
+// behaviour.
+func TestCreatePractitionerRoleIfNotExists_OrganizationScoping(t *testing.T) {
+	researcherCoding := []fhir_dto.CodeableConcept{{Coding: []fhir_dto.Coding{{
+		System: constvars.FhirPractitionerRoleSystemHL7,
+		Code:   constvars.FhirPractitionerRoleCodeResearcher,
+	}}}}
+
+	tests := []struct {
+		name           string
+		organizationID string
+		existing       []fhir_dto.PractitionerRole
+		wantID         string
+		wantCreate     bool
+		wantOrgRef     string
+	}{
+		{
+			name:           "different organization not reused",
+			organizationID: "org-2",
+			existing: []fhir_dto.PractitionerRole{{
+				ID:           "pr-other-org",
+				Active:       true,
+				Code:         researcherCoding,
+				Organization: fhir_dto.Reference{Reference: "Organization/org-1"},
+			}},
+			wantID:     "pr-created",
+			wantCreate: true,
+			wantOrgRef: "Organization/org-2",
+		},
+		{
+			name:           "matching organization reused",
+			organizationID: "org-1",
+			existing: []fhir_dto.PractitionerRole{{
+				ID:           "pr-match",
+				Active:       true,
+				Code:         researcherCoding,
+				Organization: fhir_dto.Reference{Reference: "Organization/org-1"},
+			}},
+			wantID:     "pr-match",
+			wantCreate: false,
+		},
+		{
+			name:           "empty organization reuses any role with coding",
+			organizationID: "",
+			existing: []fhir_dto.PractitionerRole{{
+				ID:           "pr-other-org",
+				Active:       true,
+				Code:         researcherCoding,
+				Organization: fhir_dto.Reference{Reference: "Organization/org-other"},
+			}},
+			wantID:     "pr-other-org",
+			wantCreate: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockPR := new(MockPractitionerRoleFhirClient)
+			uc := newTestUsecase(nil, nil, mockPR)
+
+			searchParams := contracts.PractitionerRoleSearchParams{
+				PractitionerID: "prac-1",
+				OrganizationID: tt.organizationID,
+				Code:           constvars.FhirPractitionerRoleSystemHL7 + "|" + constvars.FhirPractitionerRoleCodeResearcher,
+			}
+			mockPR.On("Search", ctx(), searchParams).Return(tt.existing, nil)
+
+			if tt.wantCreate {
+				mockPR.On("CreatePractitionerRole", ctx(), mock.MatchedBy(func(r *fhir_dto.PractitionerRole) bool {
+					return r.Organization.Reference == tt.wantOrgRef
+				})).Return(&fhir_dto.PractitionerRole{ID: tt.wantID, ResourceType: "PractitionerRole"}, nil).Once()
+			} else {
+				mockPR.AssertNotCalled(t, "CreatePractitionerRole", mock.Anything, mock.Anything)
+			}
+
+			result, err := uc.createPractitionerRoleIfNotExists(ctx(), "prac-1", tt.organizationID,
+				constvars.FhirPractitionerRoleSystemHL7, constvars.FhirPractitionerRoleCodeResearcher, constvars.FhirPractitionerRoleDisplayResearcher)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantID, result.ID)
+			mockPR.AssertExpectations(t)
+		})
+	}
+}
+
 func TestCreatePractitionerRoleIfNotExists_SearchError_Propagates(t *testing.T) {
 	mockPR := new(MockPractitionerRoleFhirClient)
 	uc := newTestUsecase(nil, nil, mockPR)
@@ -800,7 +882,6 @@ func TestInitializeNewUserFHIRResources_ResearcherPlan(t *testing.T) {
 	mockPrac := new(MockPractitionerFhirClient)
 	mockPR := new(MockPractitionerRoleFhirClient)
 	uc := newTestUsecase(mockPrac, nil, mockPR)
-	uc.webhookForwardFn = stubWebhookForwarder()
 
 	input := &contracts.InitializeNewUserFHIRResourcesInput{
 		SuperTokenUserID: "st-123",
@@ -836,7 +917,6 @@ func TestInitializeNewUserFHIRResources_ClinicAdminAndResearcher_OrgLinked(t *te
 	mockPrac := new(MockPractitionerFhirClient)
 	mockPR := new(MockPractitionerRoleFhirClient)
 	uc := newTestUsecase(mockPrac, nil, mockPR)
-	uc.webhookForwardFn = stubWebhookForwarder()
 
 	input := &contracts.InitializeNewUserFHIRResourcesInput{
 		SuperTokenUserID: "st-123",
@@ -853,10 +933,12 @@ func TestInitializeNewUserFHIRResources_ClinicAdminAndResearcher_OrgLinked(t *te
 
 	adminParams := contracts.PractitionerRoleSearchParams{
 		PractitionerID: "prac-1",
+		OrganizationID: "org-1",
 		Code:           constvars.FhirPractitionerRoleSystemSnomed + "|" + constvars.FhirPractitionerRoleCodeAdministrativeStaff,
 	}
 	researcherParams := contracts.PractitionerRoleSearchParams{
 		PractitionerID: "prac-1",
+		OrganizationID: "org-1",
 		Code:           constvars.FhirPractitionerRoleSystemHL7 + "|" + constvars.FhirPractitionerRoleCodeResearcher,
 	}
 	mockPR.On("Search", ctx(), adminParams).Return([]fhir_dto.PractitionerRole{}, nil)
@@ -888,7 +970,6 @@ func TestInitializeNewUserFHIRResources_PatientPlan_NoRoles(t *testing.T) {
 	mockPat := new(MockPatientFhirClient)
 	mockPR := new(MockPractitionerRoleFhirClient)
 	uc := newTestUsecase(mockPrac, mockPat, mockPR)
-	uc.webhookForwardFn = stubWebhookForwarder()
 
 	input := &contracts.InitializeNewUserFHIRResourcesInput{
 		SuperTokenUserID: "st-123",
@@ -919,7 +1000,6 @@ func TestInitializeNewUserFHIRResources_DoubleInit_SinglePatient(t *testing.T) {
 	mockPat := new(MockPatientFhirClient)
 	mockPR := new(MockPractitionerRoleFhirClient)
 	uc := newTestUsecase(mockPrac, mockPat, mockPR)
-	uc.webhookForwardFn = stubWebhookForwarder()
 
 	input := &contracts.InitializeNewUserFHIRResourcesInput{
 		SuperTokenUserID: "st-123",
@@ -935,6 +1015,9 @@ func TestInitializeNewUserFHIRResources_DoubleInit_SinglePatient(t *testing.T) {
 	mockPat.On("FindPatientByEmail", ctx(), "pat@test.com").Return([]fhir_dto.Patient{}, nil).Once()
 	mockPat.On("CreatePatient", ctx(), mock.Anything).Return(createdPat, nil).Once()
 	// Second call: the uid identifier now resolves the existing resource.
+	// The exact identifier match plus the skipped (nil-gateway) Chatwoot sync
+	// mean no identifier update is needed on the second init, so no
+	// UpdatePatient call may happen there.
 	mockPat.On("FindPatientByIdentifier", ctx(), identifierQuery).Return(
 		[]fhir_dto.Patient{{
 			ID: "pat-1",
@@ -942,7 +1025,6 @@ func TestInitializeNewUserFHIRResources_DoubleInit_SinglePatient(t *testing.T) {
 				{System: constvars.FhirSupertokenSystemIdentifier, Value: "st-123"},
 			},
 		}}, nil).Once()
-	mockPat.On("UpdatePatient", ctx(), mock.Anything).Return(createdPat, nil).Once()
 
 	out1, err := uc.InitializeNewUserFHIRResources(ctx(), input)
 	require.NoError(t, err)

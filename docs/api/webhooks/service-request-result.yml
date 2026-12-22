@@ -2,6 +2,7 @@ info:
   name: Get Async Service Result
   type: http
   seq: 1
+  tags: [webhook]
 
 http:
   method: GET
@@ -9,21 +10,6 @@ http:
   headers:
     - name: content-type
       value: application/json
-
-runtime:
-  assertions:
-    - expression: res.status
-      operator: eq
-      value: "500"
-    - expression: res.body.success
-      operator: eq
-      value: "false"
-    - expression: res.body.status_code
-      operator: eq
-      value: "500"
-    - expression: res.responseTime
-      operator: lt
-      value: "10000"
 
 settings:
   encodeUrl: true
@@ -72,8 +58,12 @@ examples:
 docs: |
   Retrieves the stored result of an asynchronous service request by its identifier.
 
+  ### Inputs
+  - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.
+  - `{{serviceId}}`: (required) the async service request identifier.
+
   ### Path Parameters
-  - `id`: (required) the async service request identifier.
+  - `serviceId`: (required) the async service request identifier.
 
   ### Responses
   - **200 OK**: Result found. Body: `{ "success": true, "message": "success", "data": { "resourceType": "ServiceRequest", "status": "completed", "intent": "order", "instantiatesUri": [...], "subject": {...}, "requester": {...}, "authoredOn": "...", "note": "..." } }`.

@@ -1,8 +1,9 @@
 package utils
 
 import (
-	"konsulin-service/internal/pkg/dto/requests"
 	"testing"
+
+	"github.com/konsulin-care/konsulin-api/internal/pkg/dto/requests"
 
 	"github.com/stretchr/testify/assert"
 )

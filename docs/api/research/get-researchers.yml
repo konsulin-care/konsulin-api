@@ -1,0 +1,126 @@
+info:
+  name: Look Up Researcher
+  type: http
+  seq: 1
+  tags: [PR, research]
+
+http:
+  method: GET
+  url: "{{process.env.APP_BASE_URL}}/api/v1/research/researchers?email={{email}}"
+  headers:
+    - name: content-type
+      value: application/json
+    - name: Authorization
+      value: Bearer {{sessionToken}}
+  params:
+    - name: email
+      value: "{{email}}"
+      type: query
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+
+examples:
+  - name: Researcher
+    request:
+      url: "{{process.env.BASE_URL}}/api/v1/research/researchers?email=doc@example.com"
+      method: GET
+      headers:
+        - name: content-type
+          value: application/json
+        - name: Authorization
+          value: Bearer {{authToken}}
+    response:
+      status: 200
+      body:
+        type: json
+        data: '{"status":"researcher","practitionerId":"prac-1","name":"Dr. Example","affiliations":[{"practitionerRoleId":"role-1","organizationId":"org-1","organizationName":"Example Clinic"}]}'
+  - name: Not researcher
+    request:
+      url: "{{process.env.BASE_URL}}/api/v1/research/researchers?email=user@example.com"
+      method: GET
+      headers:
+        - name: content-type
+          value: application/json
+        - name: Authorization
+          value: Bearer {{authToken}}
+    response:
+      status: 200
+      body:
+        type: json
+        data: '{"status":"not_researcher","practitionerId":"prac-2","name":"Existing User","affiliations":[]}'
+  - name: Not found
+    request:
+      url: "{{process.env.BASE_URL}}/api/v1/research/researchers?email=unknown@example.com"
+      method: GET
+      headers:
+        - name: content-type
+          value: application/json
+        - name: Authorization
+          value: Bearer {{authToken}}
+    response:
+      status: 200
+      body:
+        type: json
+        data: '{"status":"not_found","affiliations":[]}'
+  - name: Missing or invalid email
+    request:
+      url: "{{process.env.BASE_URL}}/api/v1/research/researchers?email=not-an-email"
+      method: GET
+      headers:
+        - name: content-type
+          value: application/json
+        - name: Authorization
+          value: Bearer {{authToken}}
+    response:
+      status: 400
+      body:
+        type: json
+        data: '{"success":false,"message":"invalid email","status_code":400}'
+  - name: Non-Researcher caller
+    request:
+      url: "{{process.env.BASE_URL}}/api/v1/research/researchers?email=doc@example.com"
+      method: GET
+      headers:
+        - name: content-type
+          value: application/json
+        - name: Authorization
+          value: Bearer {{authToken}}
+    response:
+      status: 403
+      body:
+        type: json
+        data: '{"success":false,"message":"Forbidden","status_code":403}'
+  - name: Too many requests
+    request:
+      url: "{{process.env.BASE_URL}}/api/v1/research/researchers?email=doc@example.com"
+      method: GET
+      headers:
+        - name: content-type
+          value: application/json
+        - name: Authorization
+          value: Bearer {{authToken}}
+    response:
+      status: 429
+      body:
+        type: json
+        data: '{"success":false,"message":"Too Many Requests","status_code":429}'
+
+docs: |
+  Looks up a collaborating researcher by email for the research study form.
+  The email is trimmed and lowercased before the lookup; the answer never
+  exposes the email, telecom data or SuperTokens identifiers.
+
+  ### Inputs
+  - `{{sessionToken}}`: (required) SuperTokens access token of a Researcher.
+  - `{{email}}`: (required) researcher email sent as the `email` query parameter.
+
+  ### Responses
+  - **200 OK**: Raw lookup JSON with `status` `researcher`, `not_researcher` or `not_found`, plus `practitionerId`, `name` and `affiliations` when they exist.
+  - **400 Bad Request**: Missing or invalid email. Body: the standard error envelope.
+  - **401 Unauthorized**: Missing session. Body: the standard error envelope.
+  - **403 Forbidden**: Caller is not a Researcher. Body: the standard error envelope.
+  - **429 Too Many Requests**: The per-caller lookup budget was exceeded.

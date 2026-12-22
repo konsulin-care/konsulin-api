@@ -1,6 +1,6 @@
 package ownership
 
-import "konsulin-service/internal/pkg/constvars"
+import "github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
 
 // Rules is the declarative ownership specification: one entry per FHIR
 // resource type. It is the single source of truth for read ownership, write
@@ -343,10 +343,11 @@ var Rules = map[string]ResourceRule{
 	// ----------------------------------------------------------- Practitioner
 	constvars.ResourcePractitioner: {
 		ResourceType: constvars.ResourcePractitioner,
-		Scope:        ScopePractitioner,
+		Scope:        ScopeDirectory,
 		Refs:         []Ref{idRef(constvars.ResourcePractitioner)},
 		// Clinic admins manage practitioners; they may read any Practitioner.
 		CodeAllow:    []string{CodingClinicAdmin},
+		PublicFields: practitionerPublicFields,
 		WriteRefs:    []Ref{idRef(constvars.ResourcePractitioner)},
 		SearchParams: []string{"_id"},
 	},

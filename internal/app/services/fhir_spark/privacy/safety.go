@@ -1,8 +1,9 @@
 package privacy
 
 import (
-	"konsulin-service/internal/pkg/constvars"
 	"strings"
+
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
 
 	"github.com/tidwall/gjson"
 )

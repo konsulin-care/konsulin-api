@@ -2,13 +2,41 @@ package middlewares
 
 import (
 	"context"
-	"konsulin-service/internal/pkg/constvars"
 	"net/http"
+
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/utils"
 
 	"github.com/supertokens/supertokens-golang/recipe/session"
 	"github.com/supertokens/supertokens-golang/recipe/session/sessmodels"
 	"go.uber.org/zap"
 )
+
+// SessionReader resolves the SuperTokens session associated with a request.
+type SessionReader interface {
+	Get(r *http.Request, w http.ResponseWriter, required bool) (sessmodels.SessionContainer, error)
+}
+
+// supertokensSessions is the production SessionReader backed by SuperTokens.
+type supertokensSessions struct{}
+
+// Get verifies the request session through SuperTokens, honouring required.
+func (supertokensSessions) Get(r *http.Request, w http.ResponseWriter, required bool) (sessmodels.SessionContainer, error) {
+	return session.GetSession(r, w, &sessmodels.VerifySessionOptions{SessionRequired: &required}, utils.CoreCallContext())
+}
+
+// DefaultSessionReader returns the SuperTokens-backed session reader.
+func DefaultSessionReader() SessionReader {
+	return supertokensSessions{}
+}
+
+// sessions returns the configured reader, falling back to SuperTokens when nil.
+func (m *Middlewares) sessions() SessionReader {
+	if m.Sessions != nil {
+		return m.Sessions
+	}
+	return DefaultSessionReader()
+}
 
 // contextKey is a custom type for context keys to avoid collisions with other packages.
 type contextKey string
@@ -67,8 +95,7 @@ func (m *Middlewares) SessionOptional(next http.Handler) http.Handler {
 			return
 		}
 
-		sessRequired := false
-		sess, _ := session.GetSession(r, w, &sessmodels.VerifySessionOptions{SessionRequired: &sessRequired})
+		sess, _ := m.sessions().Get(r, w, false)
 
 		var roles []string
 		uid := ""
@@ -107,8 +134,7 @@ func (m *Middlewares) CreateAnonymousSessionIfNeeded(next http.Handler) http.Han
 			return
 		}
 
-		sessRequired := false
-		sess, _ := session.GetSession(r, w, &sessmodels.VerifySessionOptions{SessionRequired: &sessRequired})
+		sess, _ := m.sessions().Get(r, w, false)
 
 		if sess == nil {
 			m.Log.Info("Creating anonymous session for request",
@@ -130,8 +156,7 @@ func (m *Middlewares) EnsureAnonymousSession(next http.Handler) http.Handler {
 			return
 		}
 
-		sessRequired := false
-		sess, _ := session.GetSession(r, w, &sessmodels.VerifySessionOptions{SessionRequired: &sessRequired})
+		sess, _ := m.sessions().Get(r, w, false)
 
 		if sess == nil {
 

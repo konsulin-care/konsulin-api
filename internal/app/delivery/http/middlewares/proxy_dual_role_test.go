@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"konsulin-service/internal/app/contracts"
-	"konsulin-service/internal/pkg/constvars"
-	"konsulin-service/internal/pkg/dto/requests"
-	"konsulin-service/internal/pkg/fhir_dto"
+	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/dto/requests"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_dto"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -19,33 +19,43 @@ type stubPractitionerRoleClient struct{}
 func (*stubPractitionerRoleClient) DeletePractitionerRoleByID(context.Context, string) error {
 	return nil
 }
+
 func (*stubPractitionerRoleClient) FindPractitionerRoleByOrganizationID(context.Context, string) ([]fhir_dto.PractitionerRole, error) {
 	return nil, nil
 }
+
 func (*stubPractitionerRoleClient) FindPractitionerRoleByCustomRequest(context.Context, *requests.FindAllCliniciansByClinicID) ([]fhir_dto.PractitionerRole, error) {
 	return nil, nil
 }
+
 func (*stubPractitionerRoleClient) FindPractitionerRoleByPractitionerID(context.Context, string) ([]fhir_dto.PractitionerRole, error) {
 	return nil, nil
 }
+
 func (*stubPractitionerRoleClient) FindPractitionerRoleByPractitionerIDAndOrganizationID(context.Context, string, string) ([]fhir_dto.PractitionerRole, error) {
 	return nil, nil
 }
+
 func (*stubPractitionerRoleClient) CreatePractitionerRoles(context.Context, interface{}) error {
 	return nil
 }
+
 func (*stubPractitionerRoleClient) CreatePractitionerRole(context.Context, *fhir_dto.PractitionerRole) (*fhir_dto.PractitionerRole, error) {
 	return nil, nil
 }
+
 func (*stubPractitionerRoleClient) UpdatePractitionerRole(context.Context, *fhir_dto.PractitionerRole) (*fhir_dto.PractitionerRole, error) {
 	return nil, nil
 }
+
 func (*stubPractitionerRoleClient) FindPractitionerRoleByPractitionerIDAndName(context.Context, *requests.FindClinicianByClinicianID) ([]fhir_dto.PractitionerRole, error) {
 	return nil, nil
 }
+
 func (*stubPractitionerRoleClient) FindPractitionerRoleByID(context.Context, string) (*fhir_dto.PractitionerRole, error) {
 	return nil, nil
 }
+
 func (*stubPractitionerRoleClient) Search(context.Context, contracts.PractitionerRoleSearchParams) ([]fhir_dto.PractitionerRole, error) {
 	return nil, nil
 }
@@ -120,7 +130,8 @@ func TestFilterSingleResourceByOwnership_DualRoleActivePractitionerReadsOwnPatie
 	body := []byte(`{"resourceType":"Patient","id":"pat-1"}`)
 	roles := []string{constvars.KonsulinRolePatient, constvars.KonsulinRolePractitioner}
 
-	filtered, allowed, err := mw.filterSingleResourceByOwnership(ctx, body, roles, constvars.KonsulinRolePractitioner, "prac-1")
+	filtered, allowed, err := mw.filterSingleResourceByOwnership(body,
+		mw.buildOwnershipContext(ctx, roles, constvars.KonsulinRolePractitioner, "prac-1"))
 
 	assert.NoError(t, err)
 	assert.True(t, allowed)
@@ -139,7 +150,8 @@ func TestFilterSingleResourceByOwnership_DualRoleActivePractitionerDeniedOtherPa
 	body := []byte(`{"resourceType":"Patient","id":"other-pat"}`)
 	roles := []string{constvars.KonsulinRolePatient, constvars.KonsulinRolePractitioner}
 
-	_, allowed, err := mw.filterSingleResourceByOwnership(ctx, body, roles, constvars.KonsulinRolePractitioner, "prac-1")
+	_, allowed, err := mw.filterSingleResourceByOwnership(body,
+		mw.buildOwnershipContext(ctx, roles, constvars.KonsulinRolePractitioner, "prac-1"))
 
 	assert.NoError(t, err)
 	assert.False(t, allowed)
@@ -156,7 +168,8 @@ func TestFilterSingleResourceByOwnership_DualRoleActivePatientReadsOwnPractition
 	body := []byte(`{"resourceType":"Practitioner","id":"prac-1"}`)
 	roles := []string{constvars.KonsulinRolePatient, constvars.KonsulinRolePractitioner}
 
-	filtered, allowed, err := mw.filterSingleResourceByOwnership(ctx, body, roles, constvars.KonsulinRolePatient, "pat-1")
+	filtered, allowed, err := mw.filterSingleResourceByOwnership(body,
+		mw.buildOwnershipContext(ctx, roles, constvars.KonsulinRolePatient, "pat-1"))
 
 	assert.NoError(t, err)
 	assert.True(t, allowed)

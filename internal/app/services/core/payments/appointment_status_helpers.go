@@ -6,12 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"konsulin-service/internal/pkg/constvars"
-	"konsulin-service/internal/pkg/dto/requests"
-	"konsulin-service/internal/pkg/fhir_dto"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/dto/requests"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_dto"
 )
 
 // appointmentResourceClient abstracts the raw FHIR HTTP operations the payment
@@ -27,10 +28,7 @@ type appointmentResourceClient interface {
 func fetchResourceByID[T any](
 	ctx context.Context,
 	client appointmentResourceClient,
-	baseURL string,
-	resourceType string,
-	id string,
-	label string,
+	baseURL, resourceType, id, label string,
 ) (*T, error) {
 	// the id may arrive bare or reference-prefixed (e.g. "Appointment/appt-000");
 	// strip a matching prefix so the URL is never double-prefixed.

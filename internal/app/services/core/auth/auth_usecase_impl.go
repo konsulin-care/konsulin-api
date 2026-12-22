@@ -3,20 +3,21 @@ package auth
 import (
 	"context"
 	"fmt"
-	"konsulin-service/internal/app/config"
-	"konsulin-service/internal/app/contracts"
-	"konsulin-service/internal/app/models"
-	bundleSvc "konsulin-service/internal/app/services/fhir_spark/bundle"
-	"konsulin-service/internal/pkg/constvars"
-	"konsulin-service/internal/pkg/dto/requests"
-	"konsulin-service/internal/pkg/exceptions"
-	"konsulin-service/internal/pkg/fhir_dto"
-	"konsulin-service/internal/pkg/utils"
 	"net/http"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/konsulin-care/konsulin-api/internal/app/config"
+	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
+	"github.com/konsulin-care/konsulin-api/internal/app/models"
+	bundleSvc "github.com/konsulin-care/konsulin-api/internal/app/services/fhir_spark/bundle"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/dto/requests"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/exceptions"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_dto"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/utils"
 
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
@@ -49,31 +50,37 @@ var (
 	authUsecaseError    error
 )
 
-func NewAuthUsecase(
-	redisRepository contracts.RedisRepository,
-	patientFhirClient contracts.PatientFhirClient,
-	practitionerFhirClient contracts.PractitionerFhirClient,
-	questionnaireResponseFhirClient contracts.QuestionnaireResponseFhirClient,
-	bundleFhirClient bundleSvc.BundleFhirClient,
-	userUsecase contracts.UserFHIRInitializer,
-	magicLinkDelivery contracts.MagicLinkSender,
-	internalConfig *config.InternalConfig,
-	driverConfig *config.DriverConfig,
-	logger *zap.Logger,
-) (contracts.AuthUsecase, error) {
+// AuthUsecaseDeps groups the dependencies required to build the auth usecase.
+type AuthUsecaseDeps struct {
+	RedisRepository                 contracts.RedisRepository
+	PatientFhirClient               contracts.PatientFhirClient
+	PractitionerFhirClient          contracts.PractitionerFhirClient
+	QuestionnaireResponseFhirClient contracts.QuestionnaireResponseFhirClient
+	BundleFhirClient                bundleSvc.BundleFhirClient
+	UserUsecase                     contracts.UserFHIRInitializer
+	MagicLinkDelivery               contracts.MagicLinkSender
+	InternalConfig                  *config.InternalConfig
+	DriverConfig                    *config.DriverConfig
+	Logger                          *zap.Logger
+}
+
+// NewAuthUsecase builds the process-wide auth usecase singleton from deps.
+// Parameters: deps groups every dependency the usecase needs.
+// Returns: the shared auth usecase and any initialisation error.
+func NewAuthUsecase(deps AuthUsecaseDeps) (contracts.AuthUsecase, error) {
 	onceAuthUsecase.Do(func() {
 		instance := &authUsecase{
-			RedisRepository:                 redisRepository,
-			PatientFhirClient:               patientFhirClient,
-			PractitionerFhirClient:          practitionerFhirClient,
-			QuestionnaireResponseFhirClient: questionnaireResponseFhirClient,
-			BundleFhirClient:                bundleFhirClient,
-			UserFHIRInitializer:             userUsecase,
-			MagicLinkDelivery:               magicLinkDelivery,
-			InternalConfig:                  internalConfig,
-			DriverConfig:                    driverConfig,
+			RedisRepository:                 deps.RedisRepository,
+			PatientFhirClient:               deps.PatientFhirClient,
+			PractitionerFhirClient:          deps.PractitionerFhirClient,
+			QuestionnaireResponseFhirClient: deps.QuestionnaireResponseFhirClient,
+			BundleFhirClient:                deps.BundleFhirClient,
+			UserFHIRInitializer:             deps.UserUsecase,
+			MagicLinkDelivery:               deps.MagicLinkDelivery,
+			InternalConfig:                  deps.InternalConfig,
+			DriverConfig:                    deps.DriverConfig,
 			Roles:                           make(map[string]*models.Role),
-			Log:                             logger,
+			Log:                             deps.Logger,
 		}
 
 		authUsecaseInstance = instance
@@ -87,6 +94,11 @@ func (uc *authUsecase) CreateMagicLink(ctx context.Context, request *requests.Su
 	hasEmail := strings.TrimSpace(request.Email) != ""
 
 	if hasPhone && !hasEmail {
+		if !uc.gatewayConfigured() {
+			return exceptions.BuildNewCustomError(nil, constvars.StatusServiceUnavailable,
+				"WhatsApp login requires the federation gateway. Configure APP_GATEWAY_URL to enable phone login.",
+				"GATEWAY_NOT_CONFIGURED")
+		}
 		return uc.handlePhoneMagicLink(ctx, request)
 	}
 
@@ -102,12 +114,12 @@ func (uc *authUsecase) handlePhoneMagicLink(ctx context.Context, request *reques
 		return err
 	}
 
-	plessResponse, err := passwordless.SignInUpByPhoneNumber(uc.InternalConfig.Supertoken.KonsulinTenantID, phoneDigits)
+	plessResponse, err := passwordless.SignInUpByPhoneNumber(uc.InternalConfig.Supertoken.KonsulinTenantID, phoneDigits, utils.CoreCallContext())
 	if err != nil {
 		return logAndCreateLinkError(uc.Log, "Failed to create user account (phone)", requestID, err, start)
 	}
 
-	inviteLink, err := passwordless.CreateMagicLinkByPhoneNumber(uc.InternalConfig.Supertoken.KonsulinTenantID, phoneDigits)
+	inviteLink, err := passwordless.CreateMagicLinkByPhoneNumber(uc.InternalConfig.Supertoken.KonsulinTenantID, phoneDigits, utils.CoreCallContext())
 	if err != nil {
 		return logAndCreateLinkError(uc.Log, "Failed to generate magic link (phone)", requestID, err, start)
 	}
@@ -156,12 +168,12 @@ func (uc *authUsecase) handleEmailMagicLink(ctx context.Context, request *reques
 	start := time.Now()
 	requestID, _ := ctx.Value(constvars.CONTEXT_REQUEST_ID_KEY).(string)
 
-	plessResponse, err := passwordless.SignInUpByEmail(uc.InternalConfig.Supertoken.KonsulinTenantID, request.Email)
+	plessResponse, err := passwordless.SignInUpByEmail(uc.InternalConfig.Supertoken.KonsulinTenantID, request.Email, utils.CoreCallContext())
 	if err != nil {
 		return logAndCreateLinkError(uc.Log, "Failed to create user account", requestID, err, start)
 	}
 
-	inviteLink, err := passwordless.CreateMagicLinkByEmail(uc.InternalConfig.Supertoken.KonsulinTenantID, request.Email)
+	inviteLink, err := passwordless.CreateMagicLinkByEmail(uc.InternalConfig.Supertoken.KonsulinTenantID, request.Email, utils.CoreCallContext())
 	if err != nil {
 		return logAndCreateLinkError(uc.Log, "Failed to generate magic link", requestID, err, start)
 	}
@@ -235,7 +247,7 @@ func logErrorAndReturn(log *zap.Logger, requestID, msg string, err error) error 
 // assignMagicLinkRoles assigns SuperTokens roles to a user during magic link creation.
 func assignMagicLinkRoles(_ context.Context, uc *authUsecase, requestID, userID string, roles []string, start time.Time) error {
 	for _, role := range roles {
-		response, err := userroles.AddRoleToUser(uc.InternalConfig.Supertoken.KonsulinTenantID, userID, role, nil)
+		response, err := userroles.AddRoleToUser(uc.InternalConfig.Supertoken.KonsulinTenantID, userID, role, utils.CoreCallContext())
 		if err != nil {
 			_ = logAndCreateLinkError(uc.Log, "Failed to assign role to user", requestID, err, start)
 			return err
@@ -544,7 +556,7 @@ func (uc *authUsecase) CheckUserExists(ctx context.Context, email string) (*cont
 		zap.String("email", email),
 	)
 
-	user, err := passwordless.GetUserByEmail(uc.InternalConfig.Supertoken.KonsulinTenantID, email)
+	user, err := passwordless.GetUserByEmail(uc.InternalConfig.Supertoken.KonsulinTenantID, email, utils.CoreCallContext())
 	if err != nil {
 		uc.Log.Error("authUsecase.CheckUserExists supertokens error get user by email",
 			zap.String(constvars.LoggingRequestIDKey, requestID),
@@ -591,7 +603,7 @@ func (uc *authUsecase) CheckUserExistsByPhone(ctx context.Context, phone string)
 		return nil, err
 	}
 
-	user, err := passwordless.GetUserByPhoneNumber(uc.InternalConfig.Supertoken.KonsulinTenantID, phoneDigits)
+	user, err := passwordless.GetUserByPhoneNumber(uc.InternalConfig.Supertoken.KonsulinTenantID, phoneDigits, utils.CoreCallContext())
 	if err != nil {
 		uc.Log.Error("authUsecase.CheckUserExistsByPhone supertokens error get user by phone",
 			zap.String(constvars.LoggingRequestIDKey, requestID),

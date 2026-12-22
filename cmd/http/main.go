@@ -3,27 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"konsulin-service/internal/app/config"
-	"konsulin-service/internal/app/delivery/http/controllers"
-	"konsulin-service/internal/app/delivery/http/middlewares"
-	"konsulin-service/internal/app/delivery/http/routers"
-	"konsulin-service/internal/app/drivers/database"
-	"konsulin-service/internal/app/drivers/logger"
-	"konsulin-service/internal/app/drivers/messaging"
-	"konsulin-service/internal/app/services/core/auth"
-	"konsulin-service/internal/app/services/core/organization"
-	"konsulin-service/internal/app/services/core/payments"
-	"konsulin-service/internal/app/services/core/slot"
-	"konsulin-service/internal/app/services/core/transactions"
-	"konsulin-service/internal/app/services/core/users"
-	"konsulin-service/internal/app/services/core/webhook"
-	"konsulin-service/internal/app/services/fhir_spark/practitioners"
-	"konsulin-service/internal/app/services/fhir_spark/service_requests"
-	"konsulin-service/internal/app/services/shared/jwtmanager"
-	"konsulin-service/internal/app/services/shared/locker"
-	"konsulin-service/internal/app/services/shared/ratelimiter"
-	"konsulin-service/internal/app/services/shared/webhookqueue"
-	"konsulin-service/internal/pkg/buildinfo"
 	"log"
 	"net/http"
 	"os"
@@ -31,27 +10,42 @@ import (
 	"syscall"
 	"time"
 
-	privacy "konsulin-service/internal/app/services/core/privacy"
+	"github.com/konsulin-care/konsulin-api/internal/app/config"
+	"github.com/konsulin-care/konsulin-api/internal/app/delivery/http/controllers"
+	"github.com/konsulin-care/konsulin-api/internal/app/delivery/http/middlewares"
+	"github.com/konsulin-care/konsulin-api/internal/app/delivery/http/routers"
+	"github.com/konsulin-care/konsulin-api/internal/app/drivers/database"
+	"github.com/konsulin-care/konsulin-api/internal/app/drivers/logger"
+	"github.com/konsulin-care/konsulin-api/internal/app/services/core/auth"
+	"github.com/konsulin-care/konsulin-api/internal/app/services/core/organization"
+	"github.com/konsulin-care/konsulin-api/internal/app/services/core/payments"
+	"github.com/konsulin-care/konsulin-api/internal/app/services/core/services"
+	"github.com/konsulin-care/konsulin-api/internal/app/services/core/slot"
+	"github.com/konsulin-care/konsulin-api/internal/app/services/core/users"
+	"github.com/konsulin-care/konsulin-api/internal/app/services/fhir_spark/practitioners"
+	"github.com/konsulin-care/konsulin-api/internal/app/services/fhir_spark/service_requests"
+	"github.com/konsulin-care/konsulin-api/internal/app/services/shared/locker"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/buildinfo"
 
-	bundle "konsulin-service/internal/app/services/fhir_spark/bundle"
-	invoicesFhir "konsulin-service/internal/app/services/fhir_spark/invoices"
-	organizationsFhir "konsulin-service/internal/app/services/fhir_spark/organizations"
-	patientsFhir "konsulin-service/internal/app/services/fhir_spark/patients"
+	privacy "github.com/konsulin-care/konsulin-api/internal/app/services/core/privacy"
 
-	planDefinitionsFhir "konsulin-service/internal/app/services/fhir_spark/plan_definitions"
-	practitionerRoleFhir "konsulin-service/internal/app/services/fhir_spark/practitioner_role"
+	bundle "github.com/konsulin-care/konsulin-api/internal/app/services/fhir_spark/bundle"
+	invoicesFhir "github.com/konsulin-care/konsulin-api/internal/app/services/fhir_spark/invoices"
+	organizationsFhir "github.com/konsulin-care/konsulin-api/internal/app/services/fhir_spark/organizations"
+	patientsFhir "github.com/konsulin-care/konsulin-api/internal/app/services/fhir_spark/patients"
 
-	privacyFhir "konsulin-service/internal/app/services/fhir_spark/privacy"
-	questionnaireResponsesFhir "konsulin-service/internal/app/services/fhir_spark/questionnaire_responses"
-	scheduleFhir "konsulin-service/internal/app/services/fhir_spark/schedules"
+	planDefinitionsFhir "github.com/konsulin-care/konsulin-api/internal/app/services/fhir_spark/plan_definitions"
+	practitionerRoleFhir "github.com/konsulin-care/konsulin-api/internal/app/services/fhir_spark/practitioner_role"
 
-	slotFhir "konsulin-service/internal/app/services/fhir_spark/slots"
+	privacyFhir "github.com/konsulin-care/konsulin-api/internal/app/services/fhir_spark/privacy"
+	questionnaireResponsesFhir "github.com/konsulin-care/konsulin-api/internal/app/services/fhir_spark/questionnaire_responses"
+	scheduleFhir "github.com/konsulin-care/konsulin-api/internal/app/services/fhir_spark/schedules"
 
-	redisKonsulin "konsulin-service/internal/app/services/shared/redis"
-	storageKonsulin "konsulin-service/internal/app/services/shared/storage"
+	slotFhir "github.com/konsulin-care/konsulin-api/internal/app/services/fhir_spark/slots"
+
+	redisKonsulin "github.com/konsulin-care/konsulin-api/internal/app/services/shared/redis"
 
 	"github.com/go-chi/chi/v5"
-	xendit "github.com/xendit/xendit-go/v7"
 )
 
 func main() {
@@ -81,12 +75,6 @@ func main() {
 		log.Fatalf("Error connecting to Redis: %s", err.Error())
 	}
 
-	// Initialize RabbitMQ connection
-	rabbitMQ, err := messaging.NewRabbitMQ(driverConfig)
-	if err != nil {
-		log.Fatalf("Error connecting to RabbitMQ: %v", err)
-	}
-
 	// Create a new router
 	chiRouter := chi.NewRouter()
 
@@ -95,7 +83,6 @@ func main() {
 		Router:         chiRouter,
 		Redis:          redis,
 		Logger:         logger,
-		RabbitMQ:       rabbitMQ,
 		InternalConfig: internalConfig,
 		DriverConfig:   driverConfig,
 	}
@@ -138,7 +125,6 @@ func main() {
 		context.Background(),
 		time.Second*time.Duration(internalConfig.App.ShutdownTimeoutInSeconds),
 	)
-	defer cancel()
 
 	log.Printf("Shutting down server gracefully (timeout: %ds)", internalConfig.App.ShutdownTimeoutInSeconds)
 
@@ -153,22 +139,28 @@ func main() {
 	// Shutdown the bootstrap components gracefully
 	err = bootstrap.Shutdown(shutdownCtx)
 	if err != nil {
+		cancel()
 		log.Fatalf("Error during shutdown: %v", err)
 	}
 
 	// Wait for the shutdown context to be done
 	<-shutdownCtx.Done()
+	cancel()
 
 	log.Println("Server exiting")
 }
 
 // bootstrapingTheApp initializes and sets up the application with the given bootstrap components
 func bootstrapingTheApp(bootstrap *config.Bootstrap) error {
+	// Build the gateway federation components before the usecases so later
+	// wiring (enrollment, inbound handlers) can depend on the adapter.
+	gwWiring, err := newGateway(bootstrap)
+	if err != nil {
+		return fmt.Errorf("error initializing gateway: %w", err)
+	}
+
 	// Initialize the repository for Redis
 	redisRepository := redisKonsulin.NewRedisRepository(bootstrap.Redis, bootstrap.Logger)
-
-	// Initialize Xendit client (reusable)
-	xenditClient := xendit.NewClient(bootstrap.InternalConfig.Xendit.APIKey)
 
 	lockService := locker.NewLockService(redisRepository, bootstrap.Logger)
 
@@ -183,15 +175,34 @@ func bootstrapingTheApp(bootstrap *config.Bootstrap) error {
 	questionnaireResponseFhirClient := questionnaireResponsesFhir.NewQuestionnaireResponseFhirClient(bootstrap.InternalConfig.FHIR.BaseUrl, bootstrap.Logger)
 	planDefinitionFhirClient := planDefinitionsFhir.NewPlanDefinitionFinder(bootstrap.InternalConfig.FHIR.BaseUrl, bootstrap.Logger)
 
-	jwtManager, err := jwtmanager.NewJWTManager(bootstrap.InternalConfig, bootstrap.Logger)
-	if err != nil {
-		return err
+	// T39: magic links travel through the gateway send-magiclink listing on
+	// the automation party, using the adapter built early by newGateway.
+	var magicLinkGateway auth.GatewayWebhookClient
+	if gwWiring != nil && gwWiring.client != nil {
+		magicLinkGateway = gwWiring.client
 	}
-
-	magicLinkDelivery := webhook.NewMagicLinkSender(bootstrap.InternalConfig, jwtManager, bootstrap.Logger)
+	magicLinkDelivery := auth.NewGatewayMagicLinkSender(magicLinkGateway, bootstrap.InternalConfig.Gateway)
 
 	// Ensure default FHIR Groups exist for ServiceRequest subjects
 	_ = serviceRequestFhirClient.EnsureAllNecessaryGroupsExists(context.Background())
+
+	// T42A/T42B: optional gateway deps for the omnichannel profile sync.
+	// The legacy forwarder/HTTP paths are removed (T42B): a nil client, a
+	// disabled gateway or an empty APP_AUTOMATION_PARTY_ID skips the sync
+	// with a log.
+	var gatewayWebhooks users.GatewayWebhookClient
+	if gwWiring != nil && gwWiring.client != nil {
+		gatewayWebhooks = gwWiring.client
+	}
+
+	// T44: signup identity registration travels through the gateway
+	// identity plane. The adapter is injected even when disabled: the
+	// usecase skips the registration in standalone mode (no I/O) and a
+	// missing wiring (nil) skips it the same way.
+	var identityClient users.IdentityClient
+	if gwWiring != nil && gwWiring.client != nil {
+		identityClient = gwWiring.client
+	}
 
 	userUsecase := users.NewUserFHIRInitializer(users.UserFHIRInitializerDeps{
 		PatientFhirClient:          patientFhirClient,
@@ -202,41 +213,47 @@ func bootstrapingTheApp(bootstrap *config.Bootstrap) error {
 		InternalConfig:             bootstrap.InternalConfig,
 		Logger:                     bootstrap.Logger,
 		LockerService:              lockService,
-		JWTTokenManager:            jwtManager,
+		GatewayWebhooks:            gatewayWebhooks,
+		GatewayAutomationPartyID:   bootstrap.InternalConfig.Gateway.AutomationPartyID,
+		IdentityClient:             identityClient,
 	})
+
+	// T20: researcher lookup/invite shares the magic-link delivery and the
+	// gateway identity/webhook seams with the user initializer above.
+	researcherDirectory := newResearcherDirectory(bootstrap, magicLinkDelivery, gatewayWebhooks, identityClient)
 
 	bundleClient := bundle.NewBundleFhirClient(bootstrap.InternalConfig.FHIR.BaseUrl, bootstrap.Logger)
 
 	// Initialize Auth usecase with dependencies
-	authUseCase, err := auth.NewAuthUsecase(
-		redisRepository,
-		patientFhirClient,
-		practitionerFhirClient,
-		questionnaireResponseFhirClient,
-		bundleClient,
-		userUsecase,
-		magicLinkDelivery,
-		bootstrap.InternalConfig,
-		bootstrap.DriverConfig,
-		bootstrap.Logger,
-	)
+	authUseCase, err := auth.NewAuthUsecase(auth.AuthUsecaseDeps{
+		RedisRepository:                 redisRepository,
+		PatientFhirClient:               patientFhirClient,
+		PractitionerFhirClient:          practitionerFhirClient,
+		QuestionnaireResponseFhirClient: questionnaireResponseFhirClient,
+		BundleFhirClient:                bundleClient,
+		UserUsecase:                     userUsecase,
+		MagicLinkDelivery:               magicLinkDelivery,
+		InternalConfig:                  bootstrap.InternalConfig,
+		DriverConfig:                    bootstrap.DriverConfig,
+		Logger:                          bootstrap.Logger,
+	})
 	if err != nil {
 		return err
 	}
 	authController := controllers.NewAuthController(bootstrap.Logger, authUseCase, bootstrap.InternalConfig)
 
 	// Initialize middlewares
-	middlewares := middlewares.NewMiddlewares(
-		bootstrap.Logger,
-		authUseCase,
-		bootstrap.InternalConfig,
-		practitionerFhirClient,
-		patientFhirClient,
-		practitionerRoleClient,
-		scheduleClient,
-		questionnaireResponseFhirClient,
-		planDefinitionFhirClient,
-	)
+	middlewares := middlewares.NewMiddlewares(middlewares.MiddlewaresDeps{
+		Logger:                          bootstrap.Logger,
+		AuthUsecase:                     authUseCase,
+		InternalConfig:                  bootstrap.InternalConfig,
+		PractitionerFhirClient:          practitionerFhirClient,
+		PatientFhirClient:               patientFhirClient,
+		PractitionerRoleFhirClient:      practitionerRoleClient,
+		ScheduleFhirClient:              scheduleClient,
+		QuestionnaireResponseFhirClient: questionnaireResponseFhirClient,
+		PlanDefinitionFinder:            planDefinitionFhirClient,
+	})
 
 	// Initialize supertokens
 	err = authUseCase.InitializeSupertoken()
@@ -244,52 +261,47 @@ func bootstrapingTheApp(bootstrap *config.Bootstrap) error {
 		return fmt.Errorf("error initializing supertokens: %w", err)
 	}
 
-	// Initialize webhook components
-	webhookLimiter := ratelimiter.NewHookRateLimiter(redisRepository, bootstrap.Logger, bootstrap.InternalConfig)
-	resourceLimiter := ratelimiter.NewResourceLimiter(redisRepository, bootstrap.Logger)
-	webhookQueueService, err := webhookqueue.NewService(bootstrap.RabbitMQ, bootstrap.Logger, bootstrap.InternalConfig.Webhook.MaxQueue)
-	if err != nil {
-		return err
-	}
-	webhookUsecase := webhook.NewUsecase(webhook.Options{
-		Log:                bootstrap.Logger,
-		Config:             bootstrap.InternalConfig,
-		Queue:              webhookQueueService,
-		JWTManager:         jwtManager,
-		PatientFhir:        patientFhirClient,
-		PractitionerFhir:   practitionerFhirClient,
-		ServiceRequestFhir: serviceRequestFhirClient,
-		Enforcer:           middlewares.Enforcer,
-	})
-
-	// Wire in-process forwarders for internal callers (magic link delivery, omnichannel)
-	// to skip the HTTP loopback and call ForwardSynchronousInternal directly.
-	wireWebhookForwarder(magicLinkDelivery, webhookUsecase.ForwardSynchronousInternal)
-	wireWebhookForwarder(userUsecase, webhookUsecase.ForwardSynchronousInternal)
-
-	webhookController := controllers.NewWebhookController(bootstrap.Logger, webhookUsecase, webhookLimiter, resourceLimiter, bootstrap.InternalConfig)
-	// Initialize payment usecase and controller (inject JWT manager)
-	serviceRequestStorage := storageKonsulin.NewServiceRequestStorage(serviceRequestFhirClient, bootstrap.Logger)
+	// Initialize payment usecase and controller
 	invoiceFhirClient := invoicesFhir.NewInvoiceFhirClient(bootstrap.InternalConfig.FHIR.BaseUrl, bootstrap.Logger)
 
-	slotUsecase := slot.NewSlotUsecase(scheduleClient, lockService, slotClient, practitionerRoleClient, practitionerFhirClient, bundleClient, bootstrap.InternalConfig, bootstrap.Logger)
+	slotUsecase := slot.NewSlotUsecase(slot.SlotUsecaseDeps{
+		Schedules:         scheduleClient,
+		Locker:            lockService,
+		Slots:             slotClient,
+		PractitionerRoles: practitionerRoleClient,
+		Practitioner:      practitionerFhirClient,
+		Bundles:           bundleClient,
+		Config:            bootstrap.InternalConfig,
+		Logger:            bootstrap.Logger,
+	})
 
-	paymentUsecase := payments.NewPaymentUsecase(
-		transactions.NewTransactionPostgresRepository(nil, bootstrap.Logger),
-		bootstrap.InternalConfig,
-		jwtManager,
-		patientFhirClient,
-		practitionerFhirClient,
-		serviceRequestStorage,
-		xenditClient,
-		invoiceFhirClient,
-		practitionerRoleClient,
-		slotClient,
-		scheduleClient,
-		bundleClient,
-		slotUsecase,
-		bootstrap.Logger,
-	)
+	// Gateway deps for the payment usecase, built from the gateway federation
+	// clients plus the provider resolver bound to the configured aliases.
+	providerResolver := services.NewProviderResolver(&bootstrap.InternalConfig.Gateway)
+	gatewayDeps := payments.GatewayDeps{
+		ResolveProvider:   providerResolver.ResolveProvider,
+		OwnPartyID:        bootstrap.InternalConfig.Gateway.PartyID,
+		AutomationPartyID: bootstrap.InternalConfig.Gateway.AutomationPartyID,
+	}
+	if gwWiring != nil && gwWiring.client != nil {
+		gatewayDeps.Payments = gwWiring.client
+		gatewayDeps.Webhooks = gwWiring.client
+		gatewayDeps.Listings = gwWiring.client
+	}
+
+	paymentUsecase := payments.NewPaymentUsecase(payments.PaymentUsecaseDeps{
+		InternalConfig:             bootstrap.InternalConfig,
+		PatientFhirClient:          patientFhirClient,
+		PractitionerFhirClient:     practitionerFhirClient,
+		InvoiceFhirClient:          invoiceFhirClient,
+		PractitionerRoleFhirClient: practitionerRoleClient,
+		SlotFhirClient:             slotClient,
+		ScheduleFhirClient:         scheduleClient,
+		BundleFhirClient:           bundleClient,
+		SlotUsecase:                slotUsecase,
+		Gateway:                    gatewayDeps,
+		Logger:                     bootstrap.Logger,
+	})
 	paymentController := controllers.NewPaymentController(bootstrap.Logger, paymentUsecase)
 
 	scheduleController := controllers.NewScheduleController(slotUsecase, bootstrap.Logger)
@@ -315,10 +327,23 @@ func bootstrapingTheApp(bootstrap *config.Bootstrap) error {
 		return fmt.Errorf("error initializing Konsulin organization resource: %w", err)
 	}
 
-	// Start webhook worker ticker (best-effort lock ensures single execution)
-	worker := webhook.NewWorker(bootstrap.Logger, bootstrap.InternalConfig, lockService, webhookQueueService, jwtManager)
-	stopWorker := worker.Start(context.Background())
-	bootstrap.WorkerStop = stopWorker
+	// Publish the gateway status on the controller set (starting background
+	// enrollment when APP_GATEWAY_URL is configured) before routes register,
+	// so federation-dependent routes see the status.
+	ctrls := routers.Controllers{
+		Auth:         authController,
+		Payment:      paymentController,
+		Schedule:     scheduleController,
+		Organization: orgController,
+		Purge:        purgeController,
+	}
+	registerFederation(bootstrap, &ctrls, bootstrap.InternalConfig.Gateway, paymentUsecase)
+
+	// T71: research databank — SQLite store plus the nightly 00:00 local
+	// extraction scheduler (no-op unless APP_RESEARCH_PSEUDONYM_KEY is set).
+	if err := registerResearch(bootstrap, researcherDirectory); err != nil {
+		return fmt.Errorf("error initializing research databank: %w", err)
+	}
 
 	// Setup routes with the router, configuration, middlewares, and controllers
 	routers.SetupRoutes(
@@ -326,32 +351,8 @@ func bootstrapingTheApp(bootstrap *config.Bootstrap) error {
 		bootstrap.InternalConfig,
 		bootstrap.Logger,
 		middlewares,
-		authController,
-		paymentController,
-		webhookController,
-		scheduleController,
-		orgController,
-		purgeController,
+		ctrls,
 	)
 
 	return nil
-}
-
-// wireWebhookForwarder connects an in-process caller (magic link delivery,
-// omnichannel) to the synchronous webhook service, skipping the HTTP loopback.
-// Targets that do not implement SetWebhookForwarder are left untouched.
-func wireWebhookForwarder(target any, forward func(ctx context.Context, service, method string, body []byte, contentType string) (*webhook.HandleSynchronousWebhookServiceOutput, error)) {
-	f, ok := target.(interface {
-		SetWebhookForwarder(fn func(ctx context.Context, service, method string, body []byte, contentType string) (int, []byte, error))
-	})
-	if !ok {
-		return
-	}
-	f.SetWebhookForwarder(func(ctx context.Context, service, method string, body []byte, contentType string) (int, []byte, error) {
-		out, err := forward(ctx, service, method, body, contentType)
-		if err != nil {
-			return 0, nil, err
-		}
-		return out.StatusCode, out.Body, nil
-	})
 }

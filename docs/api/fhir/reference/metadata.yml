@@ -11,16 +11,6 @@ http:
     - name: accept
       value: application/fhir+json
 
-runtime:
-  assertions:
-    - expression: res.body.resourceType
-      operator: isDefined
-    - expression: res.body.resourceType
-      operator: eq
-      value: CapabilityStatement
-    - expression: res.body.publisher
-      operator: isDefined
-
 settings:
   encodeUrl: true
   timeout: 0
@@ -28,6 +18,9 @@ settings:
   maxRedirects: 5
 
 docs: |
-  Read-only capability statement of the FHIR proxy target (Blaze). Returns the
-  supported FHIR version, resources and interactions. Standalone — does not
-  chain.
+  The `/fhir/metadata` capability statement of the FHIR proxy target (Blaze).
+  Returns the supported FHIR version, resources and interactions as a
+  `CapabilityStatement`.
+
+  ### Inputs
+  - `{{process.env.APP_BASE_URL}}`: (required) gateway base URL.

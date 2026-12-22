@@ -3,13 +3,38 @@ linters:
   default: none
   enable:
     - gocognit
+    - gocyclo
     - goconst
     - dupl
     - govet
     - staticcheck
     - errcheck
+    - depguard
+    - gocritic
+    - predeclared
+    - revive
   settings:
+    gocritic:
+      enabled-checks:
+        - paramTypeCombine
+    revive:
+      rules:
+        - name: argument-limit
+          arguments: [7]
+    depguard:
+      rules:
+        no-testkit-in-prod:
+          list-mode: lax
+          files:
+            - '!$test'
+            - '!**/test/**'
+            - '!**/internal/testkit/**'
+          deny:
+            - pkg: github.com/konsulin-care/konsulin-api/internal/testkit
+              desc: test doubles must never be imported by production code
     gocognit:
+      min-complexity: 15
+    gocyclo:
       min-complexity: 15
     goconst:
       min-len: 3
@@ -18,5 +43,16 @@ linters:
       threshold: 50
   exclusions:
     paths:
-      - ".*_test\\.go$"
       - vendor
+    rules:
+      - path: _test\.go
+        linters:
+          - dupl
+          - goconst
+          - errcheck
+          - staticcheck
+          - govet
+          - depguard
+      - path: ^internal/testkit/
+        linters:
+          - dupl

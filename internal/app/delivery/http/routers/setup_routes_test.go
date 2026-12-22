@@ -5,9 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"konsulin-service/internal/app/config"
-	"konsulin-service/internal/app/delivery/http/controllers"
-	"konsulin-service/internal/app/delivery/http/middlewares"
+	"github.com/konsulin-care/konsulin-api/internal/app/config"
+	"github.com/konsulin-care/konsulin-api/internal/app/delivery/http/middlewares"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
@@ -31,8 +30,7 @@ func setupRoutesTestConfig() *config.InternalConfig {
 			SuperadminAPIKeyRateLimit: 100,
 		},
 		FHIR: config.AppFHIR{
-			BaseUrl:                  "http://localhost:8080/fhir",
-			TerminologyServerBaseUrl: "http://localhost:8081",
+			BaseUrl: "http://localhost:8080/fhir",
 		},
 	}
 }
@@ -63,18 +61,10 @@ func TestSetupRoutesRegistersHealthAfterMiddlewares(t *testing.T) {
 	mw := &middlewares.Middlewares{Log: logger, InternalConfig: cfg}
 
 	router := chi.NewRouter()
-	SetupRoutes(
-		router,
-		cfg,
-		logger,
-		mw,
-		&controllers.AuthController{},
-		&controllers.PaymentController{},
-		&controllers.WebhookController{},
-		&controllers.ScheduleController{},
-		&controllers.OrganizationController{},
-		&controllers.PurgeController{},
-	)
+	// Zero-value Controllers: all controller pointers are nil, proving
+	// SetupRoutes tolerates absent controllers and that future fields
+	// require no test edits here.
+	SetupRoutes(router, cfg, logger, mw, Controllers{})
 
 	// The liveness probe must survive the full middleware chain: it is
 	// registered after the chain, so no route-before-middleware panic.

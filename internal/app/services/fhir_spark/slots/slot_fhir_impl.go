@@ -5,16 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"konsulin-service/internal/app/contracts"
-	"konsulin-service/internal/app/services/fhir_spark/base"
-	"konsulin-service/internal/pkg/constvars"
-	"konsulin-service/internal/pkg/exceptions"
-	"konsulin-service/internal/pkg/fhir_dto"
-	"konsulin-service/internal/pkg/fhir_http_client"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
+	"github.com/konsulin-care/konsulin-api/internal/app/services/fhir_spark/base"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/exceptions"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_dto"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_http_client"
 
 	"go.uber.org/zap"
 )
@@ -45,7 +46,7 @@ func (c *slotFhirClient) FindSlotByScheduleID(ctx context.Context, scheduleID st
 	)
 
 	respBody, err := c.Client.Do(ctx, constvars.MethodGet,
-		fmt.Sprintf("%s/schedule=Schedule/%s", c.BaseUrl, scheduleID), nil)
+		fmt.Sprintf("%s?schedule=Schedule/%s", c.BaseUrl, url.QueryEscape(scheduleID)), nil)
 	if err != nil {
 		c.Log.Error("slotFhirClient.FindSlotByScheduleID FHIR error",
 			zap.String(constvars.LoggingRequestIDKey, requestID),
@@ -110,9 +111,9 @@ func (c *slotFhirClient) FindSlotByScheduleAndTimeRange(ctx context.Context, sch
 	queryURL := fmt.Sprintf(
 		"%s?schedule=Schedule/%s&start=eq%s&end=eq%s",
 		c.BaseUrl,
-		scheduleID,
-		startTime.Format(time.RFC3339),
-		endTime.Format(time.RFC3339),
+		url.QueryEscape(scheduleID),
+		url.QueryEscape(startTime.Format(time.RFC3339)),
+		url.QueryEscape(endTime.Format(time.RFC3339)),
 	)
 	return fhir_http_client.SearchResources[fhir_dto.Slot](ctx, c.Log, c.Client, queryURL,
 		constvars.ResourceSlot)

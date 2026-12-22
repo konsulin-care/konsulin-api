@@ -9,11 +9,11 @@ import (
 	"runtime"
 	"testing"
 
-	"konsulin-service/internal/app/contracts"
-	"konsulin-service/internal/app/delivery/http/middlewares"
-	"konsulin-service/internal/pkg/constvars"
-	"konsulin-service/internal/pkg/fhir_dto"
-	"konsulin-service/internal/pkg/utils"
+	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
+	"github.com/konsulin-care/konsulin-api/internal/app/delivery/http/middlewares"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_dto"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/utils"
 
 	"github.com/casbin/casbin/v2"
 	"github.com/stretchr/testify/assert"
@@ -44,21 +44,27 @@ type ctrlMockPatientClient struct {
 func (m *ctrlMockPatientClient) FindPatientByIdentifier(_ context.Context, _ string) ([]fhir_dto.Patient, error) {
 	return m.patients, m.err
 }
+
 func (*ctrlMockPatientClient) FindPatientByID(_ context.Context, _ string) (*fhir_dto.Patient, error) {
 	return nil, nil
 }
+
 func (*ctrlMockPatientClient) FindPatientByEmail(_ context.Context, _ string) ([]fhir_dto.Patient, error) {
 	return nil, nil
 }
+
 func (*ctrlMockPatientClient) FindPatientByPhone(_ context.Context, _ string) ([]fhir_dto.Patient, error) {
 	return nil, nil
 }
+
 func (*ctrlMockPatientClient) CreatePatient(_ context.Context, _ *fhir_dto.Patient) (*fhir_dto.Patient, error) {
 	return nil, nil
 }
+
 func (*ctrlMockPatientClient) UpdatePatient(_ context.Context, _ *fhir_dto.Patient) (*fhir_dto.Patient, error) {
 	return nil, nil
 }
+
 func (*ctrlMockPatientClient) PatchPatient(_ context.Context, _ *fhir_dto.Patient) (*fhir_dto.Patient, error) {
 	return nil, nil
 }
@@ -72,21 +78,27 @@ type ctrlMockPractitionerClient struct {
 func (m *ctrlMockPractitionerClient) FindPractitionerByIdentifier(_ context.Context, _, _ string) ([]fhir_dto.Practitioner, error) {
 	return m.practitioners, m.err
 }
+
 func (*ctrlMockPractitionerClient) FindPractitionerByID(_ context.Context, _ string) (*fhir_dto.Practitioner, error) {
 	return nil, nil
 }
+
 func (*ctrlMockPractitionerClient) FindPractitionerByEmail(_ context.Context, _ string) ([]fhir_dto.Practitioner, error) {
 	return nil, nil
 }
+
 func (*ctrlMockPractitionerClient) FindPractitionerByPhone(_ context.Context, _ string) ([]fhir_dto.Practitioner, error) {
 	return nil, nil
 }
+
 func (*ctrlMockPractitionerClient) CreatePractitioner(_ context.Context, _ *fhir_dto.Practitioner) (*fhir_dto.Practitioner, error) {
 	return nil, nil
 }
+
 func (*ctrlMockPractitionerClient) UpdatePractitioner(_ context.Context, _ *fhir_dto.Practitioner) (*fhir_dto.Practitioner, error) {
 	return nil, nil
 }
+
 func (*ctrlMockPractitionerClient) PatchPractitioner(_ context.Context, _ *fhir_dto.Practitioner) (*fhir_dto.Practitioner, error) {
 	return nil, nil
 }
@@ -95,14 +107,14 @@ func (*ctrlMockPractitionerClient) PatchPractitioner(_ context.Context, _ *fhir_
 // mirroring middlewares.testEnforcer (unexported from another package). Test
 // working dirs differ from the binary's, so paths are resolved relative to this
 // source file.
-func controllerTestEnforcer(t testing.TB) *casbin.Enforcer {
+func controllerTestEnforcer(t testing.TB) *casbin.SyncedEnforcer {
 	t.Helper()
 	_, thisFile, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("cannot resolve test source path")
 	}
 	root := filepath.Join(filepath.Dir(thisFile), "..", "..", "..", "..", "..")
-	enf, err := casbin.NewEnforcer(
+	enf, err := casbin.NewSyncedEnforcer(
 		filepath.Join(root, "resources", "rbac_model.conf"),
 		filepath.Join(root, "resources", "rbac_policy.csv"),
 	)
@@ -207,8 +219,10 @@ func TestPurgeData_UsecaseErrorReturns500(t *testing.T) {
 	assert.Equal(t, []string{"pat-1"}, usecase.fhirIDs)
 }
 
-var _ contracts.PatientFhirClient = (*ctrlMockPatientClient)(nil)
-var _ contracts.PractitionerFhirClient = (*ctrlMockPractitionerClient)(nil)
+var (
+	_ contracts.PatientFhirClient      = (*ctrlMockPatientClient)(nil)
+	_ contracts.PractitionerFhirClient = (*ctrlMockPractitionerClient)(nil)
+)
 
 // TestPurgeData_NilEnforcerFailsClosed proves the authorization consult: without
 // an Enforcer the controller must fail closed even for a valid Patient identity.

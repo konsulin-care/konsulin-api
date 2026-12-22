@@ -2,8 +2,9 @@ package contracts
 
 import (
 	"context"
-	"konsulin-service/internal/pkg/fhir_dto"
 	"net/url"
+
+	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_dto"
 )
 
 type PersonFhirClient interface {

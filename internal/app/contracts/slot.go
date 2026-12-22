@@ -3,17 +3,18 @@ package contracts
 import (
 	"context"
 	"fmt"
-	"konsulin-service/internal/pkg/constvars"
-	"konsulin-service/internal/pkg/exceptions"
-	"konsulin-service/internal/pkg/fhir_dto"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/exceptions"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_dto"
 )
 
 type SlotFhirClient interface {
 	FindSlotByScheduleID(ctx context.Context, scheduleID string) ([]fhir_dto.Slot, error)
-	FindSlotByScheduleAndTimeRange(ctx context.Context, scheduleID string, startTime time.Time, endTime time.Time) ([]fhir_dto.Slot, error)
+	FindSlotByScheduleAndTimeRange(ctx context.Context, scheduleID string, startTime, endTime time.Time) ([]fhir_dto.Slot, error)
 	FindSlotByScheduleIDAndStatus(ctx context.Context, scheduleID, status string) ([]fhir_dto.Slot, error)
 	FindSlotByID(ctx context.Context, slotID string) (*fhir_dto.Slot, error)
 	CreateSlot(ctx context.Context, request *fhir_dto.Slot) (*fhir_dto.Slot, error)

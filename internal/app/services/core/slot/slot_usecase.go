@@ -4,18 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"konsulin-service/internal/app/config"
-	"konsulin-service/internal/app/contracts"
-	"konsulin-service/internal/pkg/constvars"
-	"konsulin-service/internal/pkg/exceptions"
-	"konsulin-service/internal/pkg/fhir_dto"
 	"net/http"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
-	bundleSvc "konsulin-service/internal/app/services/fhir_spark/bundle"
+	"github.com/konsulin-care/konsulin-api/internal/app/config"
+	"github.com/konsulin-care/konsulin-api/internal/app/contracts"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/constvars"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/exceptions"
+	"github.com/konsulin-care/konsulin-api/internal/pkg/fhir_dto"
+
+	bundleSvc "github.com/konsulin-care/konsulin-api/internal/app/services/fhir_spark/bundle"
 
 	"go.uber.org/zap"
 )
@@ -39,25 +40,32 @@ type SlotUsecase struct {
 	logger            *zap.Logger
 }
 
-func NewSlotUsecase(
-	schedules contracts.ScheduleFhirClient,
-	locker contracts.LockerService,
-	slots contracts.SlotFhirClient,
-	practitionerRoles contracts.PractitionerRoleFhirClient,
-	practitioner contracts.PractitionerFhirClient,
-	bundles bundleSvc.BundleFhirClient,
-	config *config.InternalConfig,
-	logger *zap.Logger,
-) *SlotUsecase {
+// SlotUsecaseDeps groups the dependencies required to build a SlotUsecase.
+type SlotUsecaseDeps struct {
+	Schedules         contracts.ScheduleFhirClient
+	Locker            contracts.LockerService
+	Slots             contracts.SlotFhirClient
+	PractitionerRoles contracts.PractitionerRoleFhirClient
+	Practitioner      contracts.PractitionerFhirClient
+	Bundles           bundleSvc.BundleFhirClient
+	Config            *config.InternalConfig
+	Logger            *zap.Logger
+}
+
+// NewSlotUsecase builds a SlotUsecase from its grouped dependencies.
+// Parameters: deps carries the schedule, slot, practitioner, bundle clients,
+// locker, config and logger.
+// Returns: the constructed SlotUsecase.
+func NewSlotUsecase(deps SlotUsecaseDeps) *SlotUsecase {
 	return &SlotUsecase{
-		schedules:         schedules,
-		locker:            locker,
-		slots:             slots,
-		practitionerRoles: practitionerRoles,
-		practitioner:      practitioner,
-		bundles:           bundles,
-		config:            config,
-		logger:            logger,
+		schedules:         deps.Schedules,
+		locker:            deps.Locker,
+		slots:             deps.Slots,
+		practitionerRoles: deps.PractitionerRoles,
+		practitioner:      deps.Practitioner,
+		bundles:           deps.Bundles,
+		config:            deps.Config,
+		logger:            deps.Logger,
 	}
 }
 
@@ -310,7 +318,7 @@ func (s *SlotUsecase) processSingleRoleWindow(ctx context.Context, in processSin
 	if err != nil {
 		res := &singleRoleResult{}
 		for _, c := range slots {
-			if c.Status == fhir_dto.SlotStatusBusyUnavailable || c.Status == fhir_dto.SlotStatusBusyTentative {
+			if isSlotConflicting(c.Status) {
 				res.Conflicts = append(res.Conflicts, contracts.ConflictingSlotItem{
 					PractitionerRoleID: in.pr.ID,
 					SlotID:             c.ID,
@@ -503,8 +511,9 @@ func (s *SlotUsecase) postUnavailabilityBundle(
 
 // detectRoleWindowConflicts detects conflicting slots, idempotency, and deletable IDs for one role's window.
 // isSlotConflicting checks if a slot status indicates a booked conflict.
+// Booked (busy) slots block alongside busy-unavailable and busy-tentative.
 func isSlotConflicting(status fhir_dto.SlotStatus) bool {
-	return status == fhir_dto.SlotStatusBusyUnavailable || status == fhir_dto.SlotStatusBusyTentative
+	return status == fhir_dto.SlotStatusBusy || status == fhir_dto.SlotStatusBusyUnavailable || status == fhir_dto.SlotStatusBusyTentative
 }
 
 // isSlotDeletable checks if a slot should be deleted during unavailability window adjustment.
