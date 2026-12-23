@@ -99,7 +99,8 @@
       "description": "ZAP docker image referenced inside a docker run script",
       "managerFilePatterns": ["/^\\.github/workflows/.+\\.ya?ml$/"],
       "matchStrings": ["(?<depName>ghcr\\.io/zaproxy/zaproxy):(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)(?:[^\\w.-]|$)"],
-      "datasourceTemplate": "docker"
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
     }
   ]
 }
